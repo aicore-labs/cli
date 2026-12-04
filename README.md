@@ -7,17 +7,17 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 ## 安装
 
-`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.0 的预编译二进制，也可以用 Go
+`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.1 的预编译二进制，也可以用 Go
 从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
 
 ### 预编译二进制
 
 从 [Releases](https://github.com/aicore-labs/cli/releases) 下载对应平台的
-`aiext_0.1.0_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
+`aiext_0.1.1_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
 
 ```bash
-chmod +x aiext_0.1.0_linux_amd64
-mv aiext_0.1.0_linux_amd64 ~/.local/bin/aiext
+chmod +x aiext_0.1.1_linux_amd64
+mv aiext_0.1.1_linux_amd64 ~/.local/bin/aiext
 ```
 
 macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine aiext`。
@@ -25,35 +25,24 @@ macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quara
 
 ### go install
 
-要求 Go 1.26+。`aiext` 依赖私有的
-[`github.com/aicore-labs/ext`](https://github.com/aicore-labs/ext)，先放行私有模块
-（需要能通过 SSH 访问 GitHub）：
+要求 Go 1.26+：
 
 ```bash
-go env -w GOPRIVATE=github.com/aicore-labs/*
-go install github.com/aicore-labs/cli@v0.1.0
+go install github.com/aicore-labs/cli/cmd/aiext@latest
 ```
 
 `@latest` 会取最新 tag；仓库没有 tag 时可显式写 `@main`。
 
-`go install` 按模块路径把二进制命名为 `cli`，改名后放进 PATH：
-
-```bash
-# macOS / Linux
-mv "$(go env GOPATH)/bin/cli" "$(go env GOPATH)/bin/aiext"
-
-# Windows PowerShell
-Rename-Item "$(go env GOPATH)\bin\cli.exe" aiext.exe
-```
-
-设置了 `GOBIN` 时二进制直接落在 `$(go env GOBIN)`，替换上面的 `GOPATH/bin`。
+二进制按包路径最后一段命名，因此会直接安装为 `aiext`，位于
+`$(go env GOPATH)/bin`（设置了 `GOBIN` 时为 `$(go env GOBIN)`）。确保该目录在
+PATH 中即可。
 
 ### 从克隆构建
 
 ```bash
-git clone git@github.com:aicore-labs/cli.git
+git clone https://github.com/aicore-labs/cli.git
 cd cli
-go build -o aiext .          # Windows: go build -o aiext.exe .
+go build -o aiext ./cmd/aiext     # Windows: go build -o aiext.exe ./cmd/aiext
 ```
 
 把二进制加入 PATH，例如：
@@ -74,7 +63,7 @@ Move-Item aiext.exe "$env:USERPROFILE\bin\aiext.exe" -Force
 aiext --help
 ```
 
-更新：下载新 Release，或 `git pull && go build -o aiext .`；用 `go install` 时
+更新：下载新 Release，或 `git pull && go build -o aiext ./cmd/aiext`；用 `go install` 时
 换用新的版本号重新执行。
 
 ## 命令
