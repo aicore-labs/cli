@@ -5,6 +5,78 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 （`install` / `manifest` / `bundle` / `signature`），CLI 只负责参数解析、输出格式与
 退出码，因此**开发目录、zip 与宿主三处的校验规则始终一致**。
 
+## 安装
+
+`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.0 的预编译二进制，也可以用 Go
+从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
+
+### 预编译二进制
+
+从 [Releases](https://github.com/aicore-labs/cli/releases) 下载对应平台的
+`aiext_0.1.0_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
+
+```bash
+chmod +x aiext_0.1.0_linux_amd64
+mv aiext_0.1.0_linux_amd64 ~/.local/bin/aiext
+```
+
+macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine aiext`。
+每个 Release 附带 `checksums.txt`（SHA-256）。
+
+### go install
+
+要求 Go 1.26+。`aiext` 依赖私有的
+[`github.com/aicore-labs/ext`](https://github.com/aicore-labs/ext)，先放行私有模块
+（需要能通过 SSH 访问 GitHub）：
+
+```bash
+go env -w GOPRIVATE=github.com/aicore-labs/*
+go install github.com/aicore-labs/cli@v0.1.0
+```
+
+`@latest` 会取最新 tag；仓库没有 tag 时可显式写 `@main`。
+
+`go install` 按模块路径把二进制命名为 `cli`，改名后放进 PATH：
+
+```bash
+# macOS / Linux
+mv "$(go env GOPATH)/bin/cli" "$(go env GOPATH)/bin/aiext"
+
+# Windows PowerShell
+Rename-Item "$(go env GOPATH)\bin\cli.exe" aiext.exe
+```
+
+设置了 `GOBIN` 时二进制直接落在 `$(go env GOBIN)`，替换上面的 `GOPATH/bin`。
+
+### 从克隆构建
+
+```bash
+git clone git@github.com:aicore-labs/cli.git
+cd cli
+go build -o aiext .          # Windows: go build -o aiext.exe .
+```
+
+把二进制加入 PATH，例如：
+
+```bash
+# macOS / Linux
+install -m 0755 aiext /usr/local/bin/aiext   # 或 ~/.local/bin
+
+# Windows PowerShell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\bin" | Out-Null
+Move-Item aiext.exe "$env:USERPROFILE\bin\aiext.exe" -Force
+# 再把 %USERPROFILE%\bin 加入用户 PATH，并重开终端
+```
+
+验证安装：
+
+```bash
+aiext --help
+```
+
+更新：下载新 Release，或 `git pull && go build -o aiext .`；用 `go install` 时
+换用新的版本号重新执行。
+
 ## 命令
 
 | 命令 | 作用 | 主要参数 |
@@ -240,16 +312,6 @@ aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
    ```
 
    目录里已有旧 `signature.json` 却没有加 `--sign` 时，`pack` 会在 stderr 给出警告。
-
-## 本地构建
-
-依赖私有的 `github.com/aicore-labs/ext`，首次构建需要 SSH 访问 GitHub 并放行私有模块：
-
-```bash
-go env -w GOPRIVATE=github.com/aicore-labs/*
-go build -o bin/aiext.exe .
-./bin/aiext.exe validate <dir>
-```
 
 ## 测试
 
