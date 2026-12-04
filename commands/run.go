@@ -25,8 +25,8 @@ const usageText = `aiext — Agent Studio 扩展开发工具
   aiext <command> [options] <target>
 
 命令：
-  create   <template> <dir> --id <id> [--name <name>] [--version 0.1.0]
-                                                 从内嵌模板生成扩展工程
+  create   <dir> --id <id> [--name <name>] [--version 0.1.0]
+                                                 交互选择模板并用 create-vite 生成 UI
   run      <dir> [--method <name>] [--params <json>] [--timeout 10s] [--command <override>] [--json]
                                                  本地拉起扩展进程并调用桥接方法
   validate <dir|zip> [--json]                     校验扩展包清单与文件布局

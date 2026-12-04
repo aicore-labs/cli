@@ -19,7 +19,7 @@ var content embed.FS
 // rootDir 是模板在 embed.FS 中的根目录。
 const rootDir = "files"
 
-// FS 返回以模板名为根的只读文件系统，例如 FS()/process-python/manifest.json。
+// FS 返回以模板名为根的只读文件系统，例如 FS()/python/manifest.json。
 func FS() fs.FS {
 	sub, err := fs.Sub(content, rootDir)
 	if err != nil {

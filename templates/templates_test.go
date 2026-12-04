@@ -9,7 +9,7 @@ import (
 )
 
 // expectedTemplates 是 create 支持的模板集合，改动模板目录时必须同步。
-var expectedTemplates = []string{"process-go", "process-python", "process-ts", "remote-ui", "ui-server"}
+var expectedTemplates = []string{"go", "node", "python", "remote-ui", "ui-server"}
 
 // substitute 用一组固定值替换模板占位符，模拟 create 的替换步骤。
 func substitute(data []byte) []byte {
@@ -32,9 +32,9 @@ func TestNamesListsEveryTemplate(t *testing.T) {
 	}
 }
 
-func TestEveryTemplateShipsManifestIgnoreAndReadme(t *testing.T) {
+func TestEveryTemplateShipsManifestAndIgnore(t *testing.T) {
 	for _, name := range templates.Names() {
-		for _, file := range []string{"manifest.json", ".extensionignore", "README.md"} {
+		for _, file := range []string{"manifest.json", ".extensionignore"} {
 			data, err := templates.Read(name, file)
 			if err != nil {
 				t.Fatalf("%s/%s: %v", name, file, err)
@@ -66,7 +66,7 @@ func TestEveryTemplateManifestParses(t *testing.T) {
 }
 
 func TestProcessTemplatesDeclarePermissions(t *testing.T) {
-	for _, name := range []string{"process-ts", "process-python", "process-go"} {
+	for _, name := range []string{"node", "python", "go"} {
 		raw, err := templates.Read(name, "manifest.json")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -99,15 +99,15 @@ func TestReadRejectsPathTraversal(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if _, err := templates.Read("process-ts", testCase.file); err == nil {
-				t.Fatalf("Read(process-ts, %q) succeeded, want error", testCase.file)
+			if _, err := templates.Read("node", testCase.file); err == nil {
+				t.Fatalf("Read(node, %q) succeeded, want error", testCase.file)
 			}
 		})
 	}
 }
 
 func TestReadRejectsUnknownTemplate(t *testing.T) {
-	for _, name := range []string{"", "missing", "../process-ts", "process-ts/../ui-server"} {
+	for _, name := range []string{"", "missing", "../node", "node/../ui-server", "ts", "process-ts", "process-python", "process-go"} {
 		if _, err := templates.Read(name, "manifest.json"); err == nil {
 			t.Fatalf("Read(%q, manifest.json) succeeded, want error", name)
 		}
@@ -118,7 +118,7 @@ func TestReadRejectsUnknownTemplate(t *testing.T) {
 }
 
 func TestReadRejectsMissingFile(t *testing.T) {
-	if _, err := templates.Read("process-python", "does-not-exist.txt"); err == nil {
+	if _, err := templates.Read("python", "does-not-exist.txt"); err == nil {
 		t.Fatal("Read of a missing file succeeded, want error")
 	}
 }

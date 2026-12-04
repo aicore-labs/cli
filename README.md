@@ -9,7 +9,7 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
-| `create <template> <dir>` | 从内嵌模板生成扩展工程，并把依赖指向本地 SDK（默认） | `--id`、`--name`、`--version`、`--sdk-source local\|registry`、`--sdk-root` |
+| `create <dir>` | 交互选择模板，再由 create-vite 选择 UI 框架；依赖指向本地 SDK（默认） | `--id`、`--name`、`--version`、`--sdk-source local\|registry`、`--sdk-root` |
 | `run <dir>` | 本地拉起扩展进程：`initialize` → 可选调用 → `$/shutdown` | `--method`、`--params`、`--timeout`、`--command`、`--json` |
 | `validate <dir\|zip>` | 校验清单与包内文件布局；失败时逐条打印问题 | `--json` 输出结构化结果 |
 | `inspect <zip\|dir>` | 打印 id/name/version/kind/ui.type/runtime/process/agent tools/permissions | `--json` 输出归一化后的 manifest |
@@ -38,31 +38,59 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 ## create
 
+`create` 是完全交互的：先选模板，再由 create-vite 选择 UI 框架/变体。
+
 ```bash
-aiext create <template> <dir> --id com.example.demo [--name "Demo"] [--version 0.1.0] \
+aiext create <dir> --id com.example.demo [--name "Demo"] [--version 0.1.0] \
   [--sdk-source local|registry] [--sdk-root <sdk root>]
 ```
 
-模板（`templates/`）：`remote-ui`、`ui-server`、`process-ts`、
-`process-python`、`process-go`。每个模板都自带 `manifest.json`、
-`.extensionignore` 与 `README.md`。
+模板（`templates/`）：`remote-ui`、`ui-server`、`node`、`python`、`go`。
+模板只提供 `manifest.json`、`.extensionignore` 与运行时文件；UI 工程一律由
+[`create-vite`](https://github.com/vitejs/vite/tree/main/packages/create-vite)
+交互生成（`npx --yes create-vite@7 .`），因此 `create` 必须在真实终端中运行。
 
+- 交互流程：编号选择模板 → create-vite 选择框架/变体 → aiext 写入清单与运行时。
+- 固定 `create-vite@7`；需要 Node.js 20.19+ 与 `npx`。非 Vite 模板会被拒绝并清理目录。
 - `{{ID}}` / `{{NAME}}` / `{{VERSION}}` 在复制时替换；`--name` 默认取 `--id`。
-- 复制完成后用 `manifest.Parse`（宿主同一套规则）校验生成的清单，非法则失败。
+- 生成后用 `manifest.Parse`（宿主同一套规则）校验清单。
 - 目标目录必须不存在或为空；本次创建的目录在失败时会被删除，不留半成品。
+- extensionize 补丁：
+  - `package.json` 加 `@aicore-labs/ui-sdk`；`node` 另加 `@aicore-labs/node-sdk`、
+    `typescript`、`@types/node`；
+  - `build` 改为 `vite build --base=./ --outDir=ui --emptyOutDir`
+    （保留 create-vite 原有的 `tsc`/`vue-tsc` 前置步骤；`node` 串联
+    `build:process` 与 `build:ui`）；
+  - 写入 `src/extension.ts`（JS 模板为 `src/extension.js`）包装 `connect()`；
+  - 生成扩展专用的 `README.md`；
+  - `.extensionignore` 排除 `src/`、`index.html`、`vite.config.*`、
+    `tsconfig*.json`、lockfile、`.gitignore` 等源码文件。
 - `--sdk-source local`（默认）：
   - 通过 `--sdk-root` 或从工作目录/可执行文件目录向上查找 `sdks`；
-  - TS 模板把 `@aicore-labs/ui-sdk` / `@aicore-labs/node-sdk`
-    改成 `file:<abs>/sdks/node-sdk 或 ui-sdk`；
-  - Go 模板把 `go.mod` 的 `replace` 改成绝对路径；
-  - Python 模板写入 `process/SDK_LOCAL.md`（`pip install -e <abs>/sdks/py-sdk`）；
-  - 静态 UI 模板把 `sdks/ui-sdk/dist/` 下的全部 `.js` 复制到
-    `ui/vendor/`（多文件 ESM，入口 `vendor/index.js`）；缺少构建时提示先在 SDK
-    目录执行 `npm install && npm run build`。
-- `--sdk-source registry` 保留发布名、不复制 vendor 文件，并提示包尚未发布。
+  - 所有模板把 `@aicore-labs/ui-sdk` 改成 `file:<abs>/ui-sdk`；`node` 同时改写
+    `@aicore-labs/node-sdk`；
+  - `go` 模板把 `go.mod` 的 `replace` 改成绝对路径；
+  - `python` 模板写入 `process/SDK_LOCAL.md`（`pip install -e <abs>/py-sdk`）。
+- `--sdk-source registry` 保留 `^0.1.0`，并提示包尚未发布。
 
-退出码：未知模板 / 缺少 `--id` / 非法 `--sdk-source` 为 `2`；id 非法、目录非空、
-SDK 缺失为 `1`。
+### UI 约定
+
+- `manifest.json` 不随框架变化：`bundled` + `load: server` +
+  `entry: ui/index.html`（`remote-ui` 除外）。
+- `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url`
+  的 HTTPS origin，zip 里只打 `manifest.json`。
+- 顺序：先 `npm install && npm run build`，再 `aiext validate` / `aiext pack`；
+  `ui.entry` 必须在打包前存在。
+- 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
+  （如 `http://localhost:5173`），打包前移除。
+- 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用
+  预编译 SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
+  `permissions.network`。
+- 需要带类型的 UI 客户端时执行
+  `aiext types . --lang ts --out src/extension-types.ts`。
+
+退出码：缺少目录参数、缺少 `--id`、非法 `--sdk-source`、非交互终端为 `2`；
+id 非法、目录非空、SDK 缺失、create-vite 失败或产物不是 Vite 工程为 `1`。
 
 ## run
 
@@ -164,6 +192,7 @@ aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
 | 写法 | 含义 | 示例 |
 |---|---|---|
 | `# 注释`、空行 | 忽略 | `# build output` |
+| 以 `/` 开头 | 只匹配包根的该相对路径 | `/index.html`（不排除 `ui/index.html`） |
 | 含 `/` 且不以 `/` 结尾 | 精确匹配相对路径 | `notes/DRAFT.md` |
 | 以 `/` 结尾 | 目录前缀，排除该目录下全部内容 | `dist/` |
 | 不含 `/` | 用 `path.Match` 匹配文件或目录的基本名 | `*.tmp`、`Thumbs.db` |

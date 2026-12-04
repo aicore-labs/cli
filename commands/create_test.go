@@ -28,10 +28,13 @@ func fakeSDKRoot(t *testing.T) string {
 
 func TestCreateEveryTemplate(t *testing.T) {
 	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
 	for _, name := range templates.Names() {
 		t.Run(name, func(t *testing.T) {
+			stubTemplateSelection(t, name)
+			stubUIScaffold(t, createViteReactTree())
 			target := filepath.Join(t.TempDir(), "extension")
-			code, stdout, stderr := runCLI("create", name, target,
+			code, stdout, stderr := runCLI("create", target,
 				"--id", "com.example.demo", "--name", "Demo", "--sdk-source", "local", "--sdk-root", root)
 			if code != ExitOK {
 				t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
@@ -62,31 +65,35 @@ func TestCreateEveryTemplate(t *testing.T) {
 	}
 }
 
-// assertTemplateSpecifics 校验每个模板的依赖改写与 SDK 复制结果。
+// assertTemplateSpecifics 校验每个模板的依赖改写与运行时文件。
 func assertTemplateSpecifics(t *testing.T, name, root, target string) {
 	t.Helper()
 	uiDir := filepath.ToSlash(filepath.Join(root, "ui-sdk"))
 	processDir := filepath.ToSlash(filepath.Join(root, "node-sdk"))
 	goDir := filepath.ToSlash(filepath.Join(root, "go-sdk"))
+	packagePath := filepath.Join(target, "package.json")
 
 	switch name {
 	case "ui-server":
-		assertFileContains(t, filepath.Join(target, "package.json"), "file:"+uiDir)
-		assertDirectoryExists(t, uiDir)
-	case "process-ts":
-		assertFileContains(t, filepath.Join(target, "package.json"), "file:"+processDir)
-		assertDirectoryExists(t, processDir)
-		assertVendorCopy(t, target)
-	case "process-python":
+		assertFileContains(t, packagePath, "file:"+uiDir)
+		assertFileExists(t, filepath.Join(target, "src", "extension.ts"))
+	case "node":
+		assertFileContains(t, packagePath, "file:"+processDir)
+		assertFileContains(t, packagePath, "file:"+uiDir)
+		assertFileContains(t, packagePath, "build:process")
+		assertFileExists(t, filepath.Join(target, "process", "main.ts"))
+	case "python":
+		assertFileContains(t, packagePath, "file:"+uiDir)
 		assertFileContains(t, filepath.Join(target, "process", "SDK_LOCAL.md"), "pip install -e")
 		assertFileContains(t, filepath.Join(target, "process", "SDK_LOCAL.md"), "import py_sdk")
-		assertVendorCopy(t, target)
-	case "process-go":
+		assertFileExists(t, filepath.Join(target, "process", "main.py"))
+	case "go":
 		assertFileContains(t, filepath.Join(target, "go.mod"), "=> "+goDir)
-		assertDirectoryExists(t, goDir)
-		assertVendorCopy(t, target)
+		assertFileContains(t, packagePath, "file:"+uiDir)
+		assertFileExists(t, filepath.Join(target, "process", "main.go"))
 	case "remote-ui":
-		assertFileExists(t, filepath.Join(target, "src", "main.ts"))
+		assertFileContains(t, packagePath, "file:"+uiDir)
+		assertFileExists(t, filepath.Join(target, "src", "main.tsx"))
 	}
 }
 
@@ -112,39 +119,20 @@ func assertFileExists(t *testing.T, path string) {
 	}
 }
 
-func assertDirectoryExists(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Stat(filepath.FromSlash(path)); err != nil {
-		t.Fatalf("rewritten SDK path %s does not exist: %v", path, err)
-	}
-}
-
-func assertVendorCopy(t *testing.T, target string) {
-	t.Helper()
-	vendor := filepath.Join(target, "ui", "vendor")
-	// dist 是多文件 ESM：index.js 必须连同兄弟模块一起复制。
-	for _, name := range []string{"index.js", "client.js", "errors.js", "handshake.js"} {
-		assertFileExists(t, filepath.Join(vendor, name))
-	}
-}
-
-func TestCreateRejectsUnknownTemplate(t *testing.T) {
+func TestCreateRejectsInvalidDirectoryCount(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", "nope", target, "--id", "com.example.demo")
+	code, _, stderr := runCLI("create", target, "extra", "--id", "com.example.demo")
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
-	if !strings.Contains(stderr, `unknown template "nope"`) {
+	if !strings.Contains(stderr, "exactly one argument") {
 		t.Fatalf("unexpected stderr: %q", stderr)
-	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("target directory %s should not be created", target)
 	}
 }
 
 func TestCreateRequiresID(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", "ui-server", target)
+	code, _, stderr := runCLI("create", target)
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
@@ -157,7 +145,7 @@ func TestCreateRejectsInvalidID(t *testing.T) {
 	root := fakeSDKRoot(t)
 	for _, id := range []string{"Bad ID", "ab", "-leading", "com.example.demo!!"} {
 		target := filepath.Join(t.TempDir(), "extension")
-		code, _, stderr := runCLI("create", "ui-server", target, "--id", id, "--sdk-source", "local", "--sdk-root", root)
+		code, _, stderr := runCLI("create", target, "--id", id, "--sdk-source", "local", "--sdk-root", root)
 		if code != ExitFailure {
 			t.Fatalf("id %q: exit=%d, want %d", id, code, ExitFailure)
 		}
@@ -169,11 +157,14 @@ func TestCreateRejectsInvalidID(t *testing.T) {
 
 func TestCreateRejectsNonEmptyTarget(t *testing.T) {
 	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubUIScaffold(t, createViteReactTree())
 	target := t.TempDir()
 	if err := os.WriteFile(filepath.Join(target, "existing.txt"), []byte("keep me"), 0o644); err != nil {
 		t.Fatalf("seed target: %v", err)
 	}
-	code, _, stderr := runCLI("create", "ui-server", target, "--id", "com.example.demo", "--sdk-source", "local", "--sdk-root", root)
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk-source", "local", "--sdk-root", root)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -183,28 +174,12 @@ func TestCreateRejectsNonEmptyTarget(t *testing.T) {
 	assertFileContains(t, filepath.Join(target, "existing.txt"), "keep me")
 }
 
-func TestCreateFailsWhenUISDKIsNotBuilt(t *testing.T) {
-	sdkRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(sdkRoot, "ui-sdk"), 0o755); err != nil {
-		t.Fatalf("seed sdk root: %v", err)
-	}
-	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", "process-python", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", sdkRoot)
-	if code != ExitFailure {
-		t.Fatalf("exit=%d, want %d", code, ExitFailure)
-	}
-	if !strings.Contains(stderr, "npm run build") {
-		t.Fatalf("stderr should explain how to build the UI SDK: %q", stderr)
-	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("failed create should not leave %s behind", target)
-	}
-}
-
 func TestCreateRegistrySourceLeavesPackageNames(t *testing.T) {
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "node")
+	stubUIScaffold(t, createViteReactTree())
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", "process-ts", target, "--id", "com.example.demo", "--sdk-source", "registry")
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk-source", "registry")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -212,15 +187,16 @@ func TestCreateRegistrySourceLeavesPackageNames(t *testing.T) {
 		t.Fatalf("registry source should warn about unpublished packages: %q", stderr)
 	}
 	assertFileContains(t, filepath.Join(target, "package.json"), `"@aicore-labs/node-sdk": "^0.1.0"`)
-	if _, err := os.Stat(filepath.Join(target, "ui", "vendor", "index.js")); !os.IsNotExist(err) {
-		t.Fatal("registry source must not copy a vendor SDK")
-	}
+	assertFileMissing(t, filepath.Join(target, "ui", "vendor"))
 }
 
 func TestCreateRejectsUnknownSDKRoot(t *testing.T) {
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubUIScaffold(t, createViteReactTree())
 	empty := t.TempDir()
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", "ui-server", target, "--id", "com.example.demo",
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
 		"--sdk-source", "local", "--sdk-root", empty)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)

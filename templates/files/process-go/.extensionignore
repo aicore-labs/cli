@@ -1,9 +1,0 @@
-# Only manifest.json, ui/ and bin/ ship.
-process/
-go.mod
-go.sum
-build.*
-README.md
-.gitignore
-node_modules/
-*.log

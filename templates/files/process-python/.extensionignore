@@ -1,8 +1,0 @@
-# Ship manifest.json, ui/ and process/main.py.
-node_modules/
-__pycache__/
-*.pyc
-*.log
-requirements.txt
-process/SDK_LOCAL.md
-README.md

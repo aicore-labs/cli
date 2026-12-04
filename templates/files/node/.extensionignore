@@ -1,0 +1,18 @@
+# Ship manifest.json, ui/ and the compiled process (process/dist/).
+node_modules/
+src/
+dist/
+/index.html
+public/
+vite.config.*
+tsconfig*.json
+eslint.config.*
+package*.json
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+/.gitignore
+process/main.ts
+process/tsconfig.json
+*.log
+/README.md

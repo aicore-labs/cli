@@ -45,6 +45,27 @@ func TestPackRespectsIgnoreRules(t *testing.T) {
 	}
 }
 
+func TestPackRootAnchoredIgnoreKeepsNestedIndex(t *testing.T) {
+	files := validPackageFiles()
+	files[".extensionignore"] = "/index.html\n"
+	files["index.html"] = "<p>vite source</p>"
+	directory := writePackage(t, files)
+	out := filepath.Join(t.TempDir(), "ext.zip")
+
+	code, _, stderr := runCLI("pack", directory, "-o", out)
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+
+	entries := zipEntries(t, out)
+	if _, ok := entries["index.html"]; ok {
+		t.Fatalf("root index.html should be excluded")
+	}
+	if _, ok := entries["ui/index.html"]; !ok {
+		t.Fatalf("ui/index.html is missing from %v", keysOf(entries))
+	}
+}
+
 func TestPackMergesExtraIgnoreFile(t *testing.T) {
 	files := validPackageFiles()
 	files["docs/notes.md"] = "notes"

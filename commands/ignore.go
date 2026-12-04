@@ -15,8 +15,9 @@ const ignoreFileName = ".extensionignore"
 
 // ignoreRules 是 .extensionignore 的匹配集合。
 //
-// 只支持三种写法（详见 README）：精确相对路径、"dir/" 目录前缀、以及不含
-// "/" 的 path.Match 基本名通配。不做完整 .gitignore 语义，避免语义漂移。
+// 只支持四种写法（详见 README）："/path" 根锚定精确路径、含 "/" 的相对
+// 路径、以 "/" 结尾的目录前缀、以及不含 "/" 的 path.Match 基本名通配。
+// 不做完整 .gitignore 语义，避免语义漂移。
 type ignoreRules struct {
 	patterns []string
 }
@@ -72,6 +73,10 @@ func parseIgnoreFile(data []byte, source string) (ignoreRules, error) {
 func (r ignoreRules) excluded(relative, name string) bool {
 	for _, pattern := range r.patterns {
 		switch {
+		case strings.HasPrefix(pattern, "/"):
+			if relative == strings.TrimPrefix(pattern, "/") {
+				return true
+			}
 		case strings.HasSuffix(pattern, "/"):
 			prefix := strings.TrimSuffix(pattern, "/")
 			if relative == prefix || strings.HasPrefix(relative, prefix+"/") {

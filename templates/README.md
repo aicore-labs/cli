@@ -1,20 +1,22 @@
 # Extension templates
 
-`aiext create <template> <dir> --id <id>` scaffolds a working extension
-from these embedded trees (`embed`ed by `templates.go`, so the CLI needs no
-external files).
+`aiext create <dir> --id <id>` is fully interactive: it first asks which
+template to use (these embedded trees, `embed`ed by `templates.go`), then runs
+[`create-vite`](https://github.com/vitejs/vite/tree/main/packages/create-vite)
+so you pick the UI framework and variant. Templates only carry the manifest,
+ignore rules and runtime files; UI source always comes from create-vite.
 
 ## Matrix
 
-| Template | UI | Process | Build step | Needs a runtime |
+| Template | UI | Runtime | UI build | Runtime build |
 |---|---|---|---|---|
-| `remote-ui` | `remote` — served by your origin | – | your own bundler | – |
-| `ui-server` | `bundled` + `load=server` (Vite → `ui/`) | – | `npm run build` | Node (build only) |
-| `process-ts` | `bundled` + static `ui/` | Node (`>=20`) | `npm run build` | Node 20+ |
-| `process-python` | `bundled` + static `ui/` | Python (`>=3.10`) | none | Python 3.10+ |
-| `process-go` | `bundled` + static `ui/` | Go binary (`platforms`) | `build.ps1` / `build.sh` | Go 1.22+ (build only) |
+| `remote-ui` | `remote` — deployed to your HTTPS origin | – | `npm run build` → deploy `ui/` | – |
+| `ui-server` | `bundled` + `load=server` | – | `npm run build` → `ui/` | – |
+| `node` | `bundled` + `load=server` | Node (`>=20`) | `npm run build:ui` | `build:process` (`tsc`) |
+| `python` | `bundled` + `load=server` | Python (`>=3.10`) | `npm run build` | Python entry direct |
+| `go` | `bundled` + `load=server` | Go binary (`platforms`) | `npm run build` | `build.ps1` / `build.sh` |
 
-All five are `kind: "ui"`. The three process templates declare
+All five are `kind: "ui"`. `node`, `python` and `go` declare
 `permissions.agentTools: true`, `permissions.storage: "host"`, one `hello`
 `agent.tools` entry backed by a `process` handler, and a `GREETING` setting
 exported as `EXT_GREETING`.
@@ -32,9 +34,18 @@ copying, `create` runs the generated `manifest.json` through
 `manifest.Parse` — the same code the host uses — and fails instead of writing an
 invalid package.
 
-Only the placeholders a template actually needs are present: `remote-ui` and
-`ui-server` use all three, the process templates use `{{ID}}`, `{{NAME}}` and
-`{{VERSION}}` for the manifest, README title and package metadata.
+All templates use the three placeholders in `manifest.json`.
+
+## Interaction
+
+- `create` requires a real terminal: it prompts for the template, then hands
+  the terminal to create-vite for the framework/variant prompt.
+- `create-vite@7` is pinned; Node.js 20.19+ and `npx` are required.
+- After scaffolding, aiext patches the Vite project into a packable extension:
+  `@aicore-labs/ui-sdk` dependency, `base: './'` + `outDir: ui` build flags,
+  `src/extension.ts|js` wrapper, `.extensionignore` entries and a generated
+  README.
+- Non-Vite templates are rejected and the half-created directory is removed.
 
 ## SDK source
 
@@ -44,33 +55,31 @@ Use the checkout you are working in:
 
 - finds `sdks` by walking up from the current directory, then from the
   executable directory; `--sdk-root <sdk root>` skips detection;
-- **TypeScript**: rewrites `@aicore-labs/ui-sdk` and/or
-  `@aicore-labs/node-sdk` in `package.json` to
-  `file:<abs>/sdks/ui-sdk` / `.../sdks/node-sdk`;
+- **every template**: rewrites `@aicore-labs/ui-sdk` in `package.json` to
+  `file:<abs>/sdks/ui-sdk`; `node` also rewrites `@aicore-labs/node-sdk`;
 - **Go**: rewrites the `replace github.com/aicore-labs/go-sdk` line in
   `go.mod` to the absolute `sdks/go-sdk`;
 - **Python**: writes `process/SDK_LOCAL.md` with
-  `pip install -e <abs>/sdks/py-sdk` (a checkout named `py_sdk` is accepted too);
-- **static UI templates** (`process-ts`, `process-python`, `process-go`): copies
-  every `.js` from `sdks/ui-sdk/dist/` to `ui/vendor/` (multi-file ESM,
-  entry `vendor/index.js`). Build the UI SDK first (`npm install && npm run
-  build` in `sdks/ui-sdk`); a missing build fails the command with that hint.
+  `pip install -e <abs>/sdks/py-sdk` (a checkout named `py_sdk` is accepted too).
 
 ### `--sdk-source registry`
 
-Leaves dependency names as published (`^0.1.0`) and copies no vendor file.
-Nothing is on a registry yet, so `create` prints a warning and the install
-commands below will fail until the packages are published.
+Leaves dependency names as published (`^0.1.0`). Nothing is on a registry yet,
+so `create` prints a warning and the install commands below will fail until the
+packages are published.
 
 ## After creating
 
 | Template | Next steps |
 |---|---|
-| `remote-ui` | point `ui.url` / `ui.allowedOrigins` at your origin, bundle the UI with `@aicore-labs/ui-sdk`, deploy |
+| `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
 | `ui-server` | `npm install && npm run build`, then `aiext validate .` |
-| `process-ts` | `npm install && npm run build`, `aiext run . --method echo` |
-| `process-python` | `pip install -e …/sdks/py-sdk`, `aiext run . --method echo` |
-| `process-go` | `./build.ps1` or `./build.sh`, `aiext run . --method echo` |
+| `node` | `npm install && npm run build`, `aiext run . --method echo` |
+| `python` | `pip install -e …/sdks/py-sdk`, `npm install && npm run build`, `aiext run . --method echo` |
+| `go` | `npm install && npm run build`, `./build.ps1` or `./build.sh`, `aiext run . --method echo` |
+
+For every bundled template, build the Vite app (`npm run build`) before
+`aiext validate` / `aiext pack`; generated next steps already include it.
 
 Then, for every template:
 
@@ -83,15 +92,16 @@ aiext pack <dir> -o dist/<id>-<version>.zip
 
 ## Adding a template
 
-1. Add `files/<name>/` with at least `manifest.json`, `.extensionignore` and
-   `README.md`.
-2. Keep it tiny and readable — no frameworks, no React, no committed
-   `node_modules` or build output.
+1. Add `files/<name>/` with at least `manifest.json` and `.extensionignore`;
+   runtime files (process entry, build scripts) live here too. UI source is
+   never part of a template — create-vite provides it.
+2. Keep it tiny and readable — no frameworks, no committed `node_modules` or
+   build output.
 3. `go test ./cli/templates/...` parses every manifest and fails on a broken
    template; `go test ./cli/...` creates each template end to end.
 
 A file whose name ends in `.tmpl` is written without that suffix, which is how
-`process-go` ships `go.mod.tmpl` and `process/main.go.tmpl`: a directory holding
+`go` ships `go.mod.tmpl` and `process/main.go.tmpl`: a directory holding
 a real `go.mod` is its own Go module, so `go:embed` would skip the whole tree,
 while a real `.go` file elsewhere in the module would be picked up by the repo's
 `go build ./...`. The generated project gets plain `go.mod` and `process/main.go`.

@@ -40,7 +40,7 @@ func (layout sdkLayout) pythonDir() string {
 	return filepath.Join(layout.root, "py-sdk")
 }
 
-// applySDKSource 按 --sdk-source 改写依赖，或复制静态 UI 需要的 SDK 构建。
+// applySDKSource 按 --sdk-source 把 create-vite 生成的依赖指向本地 SDK 检出。
 func applySDKSource(target string, options createOptions, stderr io.Writer) error {
 	if options.sdkSource == sdkSourceRegistry {
 		fmt.Fprintln(stderr, "warning: "+uiPackage+" and "+processPackage+` are not published yet;`)
@@ -52,29 +52,28 @@ func applySDKSource(target string, options createOptions, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
+	packagePath := filepath.Join(target, "package.json")
 	switch options.template {
-	case "remote-ui":
-		// The remote page owns its own bundler; no dependency lives in the package.
-		return nil
-	case "ui-server":
-		return rewriteJSONDependencies(filepath.Join(target, "package.json"), map[string]string{
+	case "remote-ui", "ui-server":
+		return rewriteJSONDependencies(packagePath, map[string]string{
 			uiPackage: fileSpec(layout.uiDir()),
 		})
-	case "process-ts":
-		if err := rewriteJSONDependencies(filepath.Join(target, "package.json"), map[string]string{
+	case "node":
+		return rewriteJSONDependencies(packagePath, map[string]string{
 			processPackage: fileSpec(layout.processDir()),
 			uiPackage:      fileSpec(layout.uiDir()),
+		})
+	case "python":
+		if err := rewriteJSONDependencies(packagePath, map[string]string{
+			uiPackage: fileSpec(layout.uiDir()),
 		}); err != nil {
 			return err
 		}
-		return copyUISDK(layout, target)
-	case "process-python":
-		if err := copyUISDK(layout, target); err != nil {
-			return err
-		}
 		return writePythonSDKNote(layout, target)
-	case "process-go":
-		if err := copyUISDK(layout, target); err != nil {
+	case "go":
+		if err := rewriteJSONDependencies(packagePath, map[string]string{
+			uiPackage: fileSpec(layout.uiDir()),
+		}); err != nil {
 			return err
 		}
 		return rewriteGoModReplace(filepath.Join(target, "go.mod"), layout.goDir())
@@ -158,48 +157,12 @@ func rewriteJSONDependencies(path string, replacements map[string]string) error 
 	if rewritten == 0 {
 		return fmt.Errorf("%s declares none of the Agent Studio SDK packages", path)
 	}
-	encoded, err := json.MarshalIndent(document, "", "  ")
+	encoded, err := encodeJSONDocument(document)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, append(encoded, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, encoded, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
-}
-
-// copyUISDK 复制 UI SDK 的 ESM 构建，供无打包步骤的静态 UI 使用。
-//
-// dist 是多文件 ESM（index.js 引用 client.js 等兄弟文件），必须整体复制；
-// 只复制 index.js 会让 iframe 在加载时 404。
-func copyUISDK(layout sdkLayout, target string) error {
-	sourceDir := filepath.Join(layout.uiDir(), "dist")
-	entries, err := os.ReadDir(sourceDir)
-	if err != nil {
-		return fmt.Errorf("UI SDK build is missing at %s: run `npm install` and `npm run build` in %s first "+
-			"(or pass --sdk-root pointing at a built checkout)", sourceDir, layout.uiDir())
-	}
-	destinationDir := filepath.Join(target, "ui", "vendor")
-	if err := os.MkdirAll(destinationDir, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", destinationDir, err)
-	}
-	copied := 0
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".js") {
-			continue
-		}
-		data, readErr := os.ReadFile(filepath.Join(sourceDir, entry.Name()))
-		if readErr != nil {
-			return fmt.Errorf("read %s: %w", entry.Name(), readErr)
-		}
-		if writeErr := os.WriteFile(filepath.Join(destinationDir, entry.Name()), data, 0o644); writeErr != nil {
-			return fmt.Errorf("write %s: %w", entry.Name(), writeErr)
-		}
-		copied++
-	}
-	if copied == 0 {
-		return fmt.Errorf("UI SDK build has no .js files in %s: run `npm run build` in %s",
-			sourceDir, layout.uiDir())
 	}
 	return nil
 }

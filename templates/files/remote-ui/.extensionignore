@@ -1,4 +1,17 @@
 # The remote UI is served by your own origin; only the manifest ships.
 docs/
 node_modules/
+src/
+ui/
+/index.html
+public/
+vite.config.*
+tsconfig*.json
+eslint.config.*
+package*.json
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+/.gitignore
+/README.md
 *.log

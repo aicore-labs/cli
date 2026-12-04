@@ -14,7 +14,7 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageCreate = "usage: aiext create <template> <dir> --id <id> [--name <name>] " +
+const usageCreate = "usage: aiext create <dir> --id <id> [--name <name>] " +
 	"[--version 0.1.0] [--sdk-source local|registry] [--sdk-root <path>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
@@ -43,13 +43,8 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if len(positionals) != 2 {
-		return usageErrorf(set, stderr, "create requires exactly two arguments: <template> <dir> (templates: %s)",
-			strings.Join(templates.Names(), ", "))
-	}
-	if !templates.Exists(positionals[0]) {
-		return usageErrorf(set, stderr, "unknown template %q (available: %s)",
-			positionals[0], strings.Join(templates.Names(), ", "))
+	if len(positionals) != 1 {
+		return usageErrorf(set, stderr, "create requires exactly one argument: <dir>")
 	}
 	if *id == "" {
 		return usageErrorf(set, stderr, "--id <id> is required")
@@ -60,10 +55,17 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	if !extensionIDPattern.MatchString(*id) {
 		return failf(stderr, "invalid extension id %q: must match %s", *id, extensionIDPattern.String())
 	}
+	if !uiTerminalFunc() {
+		return usageErrorf(set, stderr, "create is interactive: run it in a terminal to pick the template and UI framework")
+	}
+	template, err := selectTemplateFunc(stdout, templates.Names())
+	if err != nil {
+		return failf(stderr, "%v", err)
+	}
 
 	options := createOptions{
-		template:  positionals[0],
-		dir:       positionals[1],
+		template:  template,
+		dir:       positionals[0],
 		id:        *id,
 		name:      *name,
 		version:   *version,
@@ -91,7 +93,13 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	}
 
 	values := map[string]string{"{{ID}}": options.id, "{{NAME}}": options.name, "{{VERSION}}": options.version}
+	if err := uiScaffoldFunc(target); err != nil {
+		return discardOnFailure(target, created, err)
+	}
 	if err := writeTemplate(target, options.template, values); err != nil {
+		return discardOnFailure(target, created, err)
+	}
+	if err := extensionizeUI(target, options); err != nil {
 		return discardOnFailure(target, created, err)
 	}
 	if err := verifyGeneratedManifest(target); err != nil {
@@ -141,12 +149,14 @@ func prepareTarget(target string) (bool, error) {
 
 // templateSuffix 标记只在脚手架里使用的文件名；生成时去掉后缀。
 //
-// 例如 process-go 模板的 go.mod.tmpl / main.go.tmpl 不能在仓库里以真名存在：
+// 例如 go 模板的 go.mod.tmpl / main.go.tmpl 不能在仓库里以真名存在：
 // 含 go.mod 的目录是独立模块，go:embed 会整目录跳过；而独立模块之外的 .go
 // 文件又会被仓库的 go build ./... 收进去。
 const templateSuffix = ".tmpl"
 
 // writeTemplate 把模板树写入目标目录，并对每个文件做占位符替换。
+//
+// 模板只提供清单、运行时与忽略规则；UI 工程由 create-vite 生成。
 func writeTemplate(target, name string, values map[string]string) error {
 	source := templates.FS()
 	return fs.WalkDir(source, name, func(current string, entry fs.DirEntry, walkErr error) error {
@@ -207,12 +217,21 @@ func verifyGeneratedManifest(target string) error {
 
 // printNextSteps 按模板打印后续命令。
 func printNextSteps(out io.Writer, options createOptions) {
+	fmt.Fprintln(out, "\nnext steps:")
+	for index, step := range nextSteps(options) {
+		fmt.Fprintf(out, "  %d. %s\n", index+1, step)
+	}
+}
+
+func nextSteps(options createOptions) []string {
 	root := options.dir
 	archive := fmt.Sprintf("dist/%s-%s.zip", options.id, options.version)
+	runEcho := fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
+
 	steps := map[string][]string{
 		"remote-ui": {
-			fmt.Sprintf("point ui.url and ui.allowedOrigins in %s/manifest.json at your own HTTPS origin", root),
-			"bundle the page with @aicore-labs/ui-sdk (see README.md) and deploy it",
+			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			fmt.Sprintf("deploy %s/ui to the HTTPS origin in ui.url and keep ui.allowedOrigins in sync", root),
 			fmt.Sprintf("aiext validate %s", root),
 			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
@@ -221,25 +240,26 @@ func printNextSteps(out io.Writer, options createOptions) {
 			fmt.Sprintf("aiext validate %s", root),
 			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
-		"process-ts": {
+		"node": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
-			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			runEcho,
+			fmt.Sprintf("aiext validate %s", root),
 			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
-		"process-python": {
+		"python": {
 			fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root),
-			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			runEcho,
+			fmt.Sprintf("aiext validate %s", root),
 			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
-		"process-go": {
+		"go": {
+			fmt.Sprintf("cd %s && npm install && npm run build", root),
 			fmt.Sprintf("cd %s && ./build.ps1 (Windows) or ./build.sh", root),
-			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			runEcho,
+			fmt.Sprintf("aiext validate %s", root),
 			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 	}
-
-	fmt.Fprintln(out, "\nnext steps:")
-	for index, step := range steps[options.template] {
-		fmt.Fprintf(out, "  %d. %s\n", index+1, step)
-	}
+	return steps[options.template]
 }
