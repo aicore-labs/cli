@@ -39,6 +39,6 @@ folder as an unpacked extension; the host loads the dev server instead of
 
 ```bash
 npm run build
-agentstudio-ext validate .
-agentstudio-ext pack . -o dist/{{ID}}-{{VERSION}}.zip
+aiext validate .
+aiext pack . -o dist/{{ID}}-{{VERSION}}.zip
 ```

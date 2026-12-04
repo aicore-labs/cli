@@ -11,7 +11,7 @@ import (
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usageSign = "usage: agentstudio-ext sign <dir|zip> --key <pem> --publisher <id> [--key-id <id>]"
+const usageSign = "usage: aiext sign <dir|zip> --key <pem> --publisher <id> [--key-id <id>]"
 
 func runSign(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("sign", usageSign, stderr)
@@ -68,7 +68,7 @@ func runSign(args []string, stdout, stderr io.Writer) int {
 // 签名的对象是包内文件树摘要而非 zip 字节，但重建会改变 zip 字节
 // （排序、固定时间戳），字节级校验工具需要重新计算期望值。
 func signZip(zipPath, publisher, keyID string, key ed25519.PrivateKey) error {
-	staging, err := os.MkdirTemp("", "agentstudio-ext-sign-")
+	staging, err := os.MkdirTemp("", "aiext-sign-")
 	if err != nil {
 		return fmt.Errorf("create staging directory: %w", err)
 	}

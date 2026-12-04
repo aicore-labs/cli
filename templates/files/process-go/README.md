@@ -25,7 +25,7 @@ the suffix: `.exe` on Windows, empty elsewhere). The host picks the
 binary for its own platform, so every supported platform needs a file.
 
 `go.mod` replaces `github.com/aicore-labs/go-sdk` with a local path.
-`agentstudio-ext create --sdk-source local` rewrites it to the absolute SDK
+`aiext create --sdk-source local` rewrites it to the absolute SDK
 directory; edit the `replace` line if you move the checkout. With
 `--sdk-source registry` it stays as `../../sdks/go-sdk`, which only works when the
 project lives next to the SDK.
@@ -51,7 +51,7 @@ Remove-Item Env:GOOS, Env:GOARCH
 ## Run the bridge without the host
 
 ```bash
-agentstudio-ext run . --method echo --params "{\"value\":\"hi\"}"
+aiext run . --method echo --params "{\"value\":\"hi\"}"
 ```
 
 `run` substitutes `${os}`/`${arch}` and the `${exe}` suffix for the current
@@ -71,8 +71,8 @@ platform, requires the binary to exist, then sends `initialize`, the call and
 
 ```bash
 ./build.ps1
-agentstudio-ext validate .
-agentstudio-ext pack . -o dist/{{ID}}-{{VERSION}}.zip
+aiext validate .
+aiext pack . -o dist/{{ID}}-{{VERSION}}.zip
 ```
 
 `.extensionignore` keeps `process/`, `go.mod`, `go.sum`, `build.*`, `README.md`

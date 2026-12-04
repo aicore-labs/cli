@@ -5,7 +5,7 @@ import (
 	"io"
 )
 
-const usageValidate = "usage: agentstudio-ext validate <dir|zip> [--json]"
+const usageValidate = "usage: aiext validate <dir|zip> [--json]"
 
 // validateResult 是 --json 输出的结构。
 type validateResult struct {

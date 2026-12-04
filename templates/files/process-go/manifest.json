@@ -4,7 +4,7 @@
   "id": "{{ID}}",
   "name": "{{NAME}}",
   "version": "{{VERSION}}",
-  "description": "Go process extension scaffolded by agentstudio-ext",
+  "description": "Go process extension scaffolded by aiext",
   "engines": {
     "agentStudio": ">=0.6.0"
   },

@@ -61,6 +61,6 @@ this template is the reference snippet above; copy it into your project.
 ## 4. Validate and pack
 
 ```bash
-agentstudio-ext validate .
-agentstudio-ext pack . -o dist/{{ID}}-{{VERSION}}.zip
+aiext validate .
+aiext pack . -o dist/{{ID}}-{{VERSION}}.zip
 ```

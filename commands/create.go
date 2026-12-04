@@ -14,7 +14,7 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageCreate = "usage: agentstudio-ext create <template> <dir> --id <id> [--name <name>] " +
+const usageCreate = "usage: aiext create <template> <dir> --id <id> [--name <name>] " +
 	"[--version 0.1.0] [--sdk-source local|registry] [--sdk-root <path>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
@@ -213,28 +213,28 @@ func printNextSteps(out io.Writer, options createOptions) {
 		"remote-ui": {
 			fmt.Sprintf("point ui.url and ui.allowedOrigins in %s/manifest.json at your own HTTPS origin", root),
 			"bundle the page with @aicore-labs/ui-sdk (see README.md) and deploy it",
-			fmt.Sprintf("agentstudio-ext validate %s", root),
-			fmt.Sprintf("agentstudio-ext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext validate %s", root),
+			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 		"ui-server": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
-			fmt.Sprintf("agentstudio-ext validate %s", root),
-			fmt.Sprintf("agentstudio-ext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext validate %s", root),
+			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 		"process-ts": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
-			fmt.Sprintf("agentstudio-ext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
-			fmt.Sprintf("agentstudio-ext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 		"process-python": {
 			fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root),
-			fmt.Sprintf("agentstudio-ext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
-			fmt.Sprintf("agentstudio-ext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 		"process-go": {
 			fmt.Sprintf("cd %s && ./build.ps1 (Windows) or ./build.sh", root),
-			fmt.Sprintf("agentstudio-ext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
-			fmt.Sprintf("agentstudio-ext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root),
+			fmt.Sprintf("aiext pack %s -o %s", root, archive),
 		},
 	}
 

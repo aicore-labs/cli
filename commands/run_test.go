@@ -24,7 +24,7 @@ func TestRunWithoutArgumentsPrintsUsage(t *testing.T) {
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
-	if !strings.Contains(stderr, "agentstudio-ext") {
+	if !strings.Contains(stderr, "aiext") {
 		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }

@@ -1,4 +1,4 @@
-// Package cli 实现 agentstudio-ext：扩展包的校验、查看、打包与签名。
+// Package cli 实现 aiext：扩展包的校验、查看、打包与签名。
 //
 // 所有规则复用 github.com/aicore-labs/ext（install/manifest/bundle/signature），
 // CLI 只负责参数解析、输出格式与退出码，避免出现第二套校验实现。
@@ -19,10 +19,10 @@ const (
 	ExitUsage = 2
 )
 
-const usageText = `agentstudio-ext — Agent Studio 扩展开发工具
+const usageText = `aiext — Agent Studio 扩展开发工具
 
 用法：
-  agentstudio-ext <command> [options] <target>
+  aiext <command> [options] <target>
 
 命令：
   create   <template> <dir> --id <id> [--name <name>] [--version 0.1.0]

@@ -17,7 +17,7 @@ npm run build        # tsc -p process/tsconfig.json -> process/dist/main.js
 ```
 
 The UI has **no build step**: `ui/main.js` imports
-`./vendor/extension-ui.js`, which `agentstudio-ext create` copies from
+`./vendor/extension-ui.js`, which `aiext create` copies from
 `sdks/ui-sdk/dist/index.js`. With `--sdk-source registry` nothing is
 copied; build the UI SDK yourself (`npm run build` in `sdks/ui-sdk`) and
 drop `dist/index.js` into `ui/vendor/extension-ui.js`.
@@ -25,8 +25,8 @@ drop `dist/index.js` into `ui/vendor/extension-ui.js`.
 ## Run the bridge without the host
 
 ```bash
-agentstudio-ext run . --method echo --params "{\"value\":\"hi\"}"
-agentstudio-ext run . --method hello --params "{}" --json
+aiext run . --method echo --params "{\"value\":\"hi\"}"
+aiext run . --method hello --params "{}" --json
 ```
 
 `run` spawns the process with the `AGENT_STUDIO_EXTENSION_*` environment, sends
@@ -52,6 +52,6 @@ The SDK redirects `console.log/info/debug` to stderr. Never write to
 
 ```bash
 npm run build
-agentstudio-ext validate .
-agentstudio-ext pack . -o dist/{{ID}}-{{VERSION}}.zip
+aiext validate .
+aiext pack . -o dist/{{ID}}-{{VERSION}}.zip
 ```

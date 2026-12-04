@@ -22,8 +22,8 @@ resolves. Python 3.10+ is required.
 ## Run the bridge without the host
 
 ```bash
-agentstudio-ext run . --method echo --params "{\"value\":\"hi\"}"
-agentstudio-ext run . --method hello --params "{}" --json
+aiext run . --method echo --params "{\"value\":\"hi\"}"
+aiext run . --method hello --params "{}" --json
 ```
 
 `run` spawns `python process/main.py` with the `AGENT_STUDIO_EXTENSION_*`
@@ -47,6 +47,6 @@ stderr, so `print()` is safe. Never write to the protocol stream by hand.
 ## Validate and pack
 
 ```bash
-agentstudio-ext validate .
-agentstudio-ext pack . -o dist/{{ID}}-{{VERSION}}.zip
+aiext validate .
+aiext pack . -o dist/{{ID}}-{{VERSION}}.zip
 ```

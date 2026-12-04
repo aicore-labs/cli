@@ -4,7 +4,7 @@
   "id": "{{ID}}",
   "name": "{{NAME}}",
   "version": "{{VERSION}}",
-  "description": "Bundled UI extension scaffolded by agentstudio-ext",
+  "description": "Bundled UI extension scaffolded by aiext",
   "engines": {
     "agentStudio": ">=0.6.0"
   },

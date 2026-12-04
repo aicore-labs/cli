@@ -8,7 +8,7 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageInspect = "usage: agentstudio-ext inspect <zip|dir> [--json]"
+const usageInspect = "usage: aiext inspect <zip|dir> [--json]"
 
 func runInspect(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("inspect", usageInspect, stderr)

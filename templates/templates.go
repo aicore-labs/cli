@@ -1,4 +1,4 @@
-// Package templates 内嵌 agentstudio-ext create 使用的扩展模板。
+// Package templates 内嵌 aiext create 使用的扩展模板。
 //
 // 每个模板是 files 下的一个目录，自带 manifest.json、.extensionignore 与
 // README.md；生成后的清单仍要经过 manifest.Parse，模板本身不复制校验规则。

@@ -18,7 +18,7 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageRunCommand = "usage: agentstudio-ext run <dir> [--method <name>] [--params <json>] " +
+const usageRunCommand = "usage: aiext run <dir> [--method <name>] [--params <json>] " +
 	"[--timeout 10s] [--command <override>] [--json]"
 
 const (
@@ -111,7 +111,7 @@ func runExtensionProcess(options runOptions, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	dataDirectory, err := os.MkdirTemp("", "agentstudio-ext-run-")
+	dataDirectory, err := os.MkdirTemp("", "aiext-run-")
 	if err != nil {
 		return fmt.Errorf("create data directory: %w", err)
 	}
@@ -371,7 +371,7 @@ func initializeFrame(item manifest.Manifest, root string) map[string]any {
 		"params": map[string]any{
 			"protocol":  1,
 			"extension": map[string]any{"id": item.ID, "version": item.Version},
-			"host":      map[string]any{"name": "agentstudio-ext", "root": root},
+			"host":      map[string]any{"name": "aiext", "root": root},
 		},
 	}
 }

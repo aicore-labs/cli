@@ -12,7 +12,7 @@ import (
 	"github.com/aicore-labs/cli/typegen"
 )
 
-const usageTypes = "usage: agentstudio-ext types <dir|zip> --lang ts|go|python [--out <path>] [--package <name>] [--check]"
+const usageTypes = "usage: aiext types <dir|zip> --lang ts|go|python [--out <path>] [--package <name>] [--check]"
 
 func runTypes(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("types", usageTypes, stderr)

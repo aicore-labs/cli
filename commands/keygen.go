@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 )
 
-const usageKeygen = "usage: agentstudio-ext keygen --out <file>"
+const usageKeygen = "usage: aiext keygen --out <file>"
 
 func runKeygen(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("keygen", usageKeygen, stderr)

@@ -1,4 +1,4 @@
-// Command agentstudio-ext 是 Agent Studio 扩展的开发工具入口。
+// Command aiext 是 Agent Studio 扩展的开发工具入口。
 //
 // 逻辑放在 commands 子包，main 只负责把进程参数与标准流交给 cli.Run。
 package main

@@ -11,7 +11,7 @@ import (
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usagePack = "usage: agentstudio-ext pack <dir> -o <zip> [--ignore <file>] " +
+const usagePack = "usage: aiext pack <dir> -o <zip> [--ignore <file>] " +
 	"[--sign --key <pem> --publisher <id> [--key-id <id>]]"
 
 // packOptions 是 pack 子命令的输入。
@@ -85,7 +85,7 @@ func packPackage(source string, options packOptions, stdout, stderr io.Writer) e
 
 	entriesRoot := root
 	if options.sign {
-		staging, err := os.MkdirTemp("", "agentstudio-ext-pack-")
+		staging, err := os.MkdirTemp("", "aiext-pack-")
 		if err != nil {
 			return fmt.Errorf("create staging directory: %w", err)
 		}

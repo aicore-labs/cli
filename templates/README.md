@@ -1,6 +1,6 @@
 # Extension templates
 
-`agentstudio-ext create <template> <dir> --id <id>` scaffolds a working extension
+`aiext create <template> <dir> --id <id>` scaffolds a working extension
 from these embedded trees (`embed`ed by `templates.go`, so the CLI needs no
 external files).
 
@@ -67,16 +67,16 @@ commands below will fail until the packages are published.
 | Template | Next steps |
 |---|---|
 | `remote-ui` | point `ui.url` / `ui.allowedOrigins` at your origin, bundle the UI with `@aicore-labs/ui-sdk`, deploy |
-| `ui-server` | `npm install && npm run build`, then `agentstudio-ext validate .` |
-| `process-ts` | `npm install && npm run build`, `agentstudio-ext run . --method echo` |
-| `process-python` | `pip install -e …/sdks/py-sdk`, `agentstudio-ext run . --method echo` |
-| `process-go` | `./build.ps1` or `./build.sh`, `agentstudio-ext run . --method echo` |
+| `ui-server` | `npm install && npm run build`, then `aiext validate .` |
+| `process-ts` | `npm install && npm run build`, `aiext run . --method echo` |
+| `process-python` | `pip install -e …/sdks/py-sdk`, `aiext run . --method echo` |
+| `process-go` | `./build.ps1` or `./build.sh`, `aiext run . --method echo` |
 
 Then, for every template:
 
 ```bash
-agentstudio-ext validate <dir>
-agentstudio-ext pack <dir> -o dist/<id>-<version>.zip
+aiext validate <dir>
+aiext pack <dir> -o dist/<id>-<version>.zip
 ```
 
 `create` prints the same list tailored to the chosen template.
