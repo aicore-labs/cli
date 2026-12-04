@@ -49,7 +49,13 @@ All templates use the three placeholders in `manifest.json`.
 
 ## SDK source
 
-### `--sdk-source local` (default)
+### `--sdk-source registry` (default)
+
+Leaves dependency versions as published: `@aicore-labs/ui-sdk@^0.1.0` and
+`github.com/aicore-labs/go-sdk v0.1.0`. `@aicore-labs/node-sdk` and `py-sdk` are
+not on a registry yet, so `create` warns for the `node` and `python` templates.
+
+### `--sdk-source local`
 
 Use the checkout you are working in:
 
@@ -57,16 +63,10 @@ Use the checkout you are working in:
   executable directory; `--sdk-root <sdk root>` skips detection;
 - **every template**: rewrites `@aicore-labs/ui-sdk` in `package.json` to
   `file:<abs>/sdks/ui-sdk`; `node` also rewrites `@aicore-labs/node-sdk`;
-- **Go**: rewrites the `replace github.com/aicore-labs/go-sdk` line in
-  `go.mod` to the absolute `sdks/go-sdk`;
+- **Go**: adds `replace github.com/aicore-labs/go-sdk => <abs>/sdks/go-sdk` to
+  `go.mod`;
 - **Python**: writes `process/SDK_LOCAL.md` with
   `pip install -e <abs>/sdks/py-sdk` (a checkout named `py_sdk` is accepted too).
-
-### `--sdk-source registry`
-
-Leaves dependency names as published (`^0.1.0`). Nothing is on a registry yet,
-so `create` prints a warning and the install commands below will fail until the
-packages are published.
 
 ## After creating
 

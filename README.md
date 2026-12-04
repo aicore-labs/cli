@@ -7,17 +7,17 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 ## 安装
 
-`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.1 的预编译二进制，也可以用 Go
+`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.2 的预编译二进制，也可以用 Go
 从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
 
 ### 预编译二进制
 
 从 [Releases](https://github.com/aicore-labs/cli/releases) 下载对应平台的
-`aiext_0.1.1_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
+`aiext_0.1.2_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
 
 ```bash
-chmod +x aiext_0.1.1_linux_amd64
-mv aiext_0.1.1_linux_amd64 ~/.local/bin/aiext
+chmod +x aiext_0.1.2_linux_amd64
+mv aiext_0.1.2_linux_amd64 ~/.local/bin/aiext
 ```
 
 macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine aiext`。
@@ -70,7 +70,7 @@ aiext --help
 
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
-| `create <dir>` | 交互选择模板，再由 create-vite 选择 UI 框架；依赖指向本地 SDK（默认） | `--id`、`--name`、`--version`、`--sdk-source local\|registry`、`--sdk-root` |
+| `create <dir>` | 交互选择模板，再由 create-vite 选择 UI 框架；依赖指向已发布 SDK（默认） | `--id`、`--name`、`--version`、`--sdk-source local\|registry`、`--sdk-root` |
 | `run <dir>` | 本地拉起扩展进程：`initialize` → 可选调用 → `$/shutdown` | `--method`、`--params`、`--timeout`、`--command`、`--json` |
 | `validate <dir\|zip>` | 校验清单与包内文件布局；失败时逐条打印问题 | `--json` 输出结构化结果 |
 | `inspect <zip\|dir>` | 打印 id/name/version/kind/ui.type/runtime/process/agent tools/permissions | `--json` 输出归一化后的 manifest |
@@ -126,13 +126,15 @@ aiext create <dir> --id com.example.demo [--name "Demo"] [--version 0.1.0] \
   - 生成扩展专用的 `README.md`；
   - `.extensionignore` 排除 `src/`、`index.html`、`vite.config.*`、
     `tsconfig*.json`、lockfile、`.gitignore` 等源码文件。
-- `--sdk-source local`（默认）：
+- `--sdk-source registry`（默认）：保留 registry 版本（`@aicore-labs/ui-sdk@^0.1.0`、
+  `github.com/aicore-labs/go-sdk v0.1.0`）；`node` 的 `@aicore-labs/node-sdk` 与
+  `python` 的 `py-sdk` 尚未发布，会给出警告。
+- `--sdk-source local`：
   - 通过 `--sdk-root` 或从工作目录/可执行文件目录向上查找 `sdks`；
   - 所有模板把 `@aicore-labs/ui-sdk` 改成 `file:<abs>/ui-sdk`；`node` 同时改写
     `@aicore-labs/node-sdk`；
-  - `go` 模板把 `go.mod` 的 `replace` 改成绝对路径；
+  - `go` 模板给 `go.mod` 追加 `replace` 并指向本地 `go-sdk`；
   - `python` 模板写入 `process/SDK_LOCAL.md`（`pip install -e <abs>/py-sdk`）。
-- `--sdk-source registry` 保留 `^0.1.0`，并提示包尚未发布。
 
 ### UI 约定
 

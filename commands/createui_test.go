@@ -307,9 +307,6 @@ func TestCreateRegistryKeepsPublishedVersion(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
-	if !strings.Contains(stderr, "not published") {
-		t.Fatalf("unexpected stderr: %q", stderr)
-	}
 	assertFileContains(t, filepath.Join(target, "package.json"), `"@aicore-labs/ui-sdk": "^0.1.0"`)
 }
 

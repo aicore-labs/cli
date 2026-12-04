@@ -183,11 +183,34 @@ func TestCreateRegistrySourceLeavesPackageNames(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
-	if !strings.Contains(stderr, "not published yet") {
-		t.Fatalf("registry source should warn about unpublished packages: %q", stderr)
+	if !strings.Contains(stderr, "node-sdk") || !strings.Contains(stderr, "not published yet") {
+		t.Fatalf("registry source should warn about unpublished node-sdk: %q", stderr)
 	}
 	assertFileContains(t, filepath.Join(target, "package.json"), `"@aicore-labs/node-sdk": "^0.1.0"`)
 	assertFileMissing(t, filepath.Join(target, "ui", "vendor"))
+}
+
+func TestCreateDefaultsToRegistry(t *testing.T) {
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "go")
+	stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(t.TempDir(), "extension")
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	assertFileContains(t, filepath.Join(target, "package.json"), `"@aicore-labs/ui-sdk": "^0.1.0"`)
+	goMod, err := os.ReadFile(filepath.Join(target, "go.mod"))
+	if err != nil {
+		t.Fatalf("read go.mod: %v", err)
+	}
+	if !strings.Contains(string(goMod), "github.com/aicore-labs/go-sdk v0.1.0") {
+		t.Fatalf("go.mod does not require the published go-sdk: %s", goMod)
+	}
+	if strings.Contains(string(goMod), "replace github.com/aicore-labs/go-sdk") {
+		t.Fatalf("registry source should not add a replace directive: %s", goMod)
+	}
+	assertFileContains(t, filepath.Join(target, "go.sum"), "github.com/aicore-labs/go-sdk v0.1.0 h1:")
 }
 
 func TestCreateRejectsUnknownSDKRoot(t *testing.T) {

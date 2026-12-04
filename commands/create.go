@@ -36,7 +36,7 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	id := set.String("id", "", "extension id, e.g. com.example.hello")
 	name := set.String("name", "", "display name (defaults to the id)")
 	version := set.String("version", "0.1.0", "extension version (SemVer)")
-	sdkSource := set.String("sdk-source", sdkSourceLocal, "local or registry")
+	sdkSource := set.String("sdk-source", sdkSourceRegistry, "registry (published packages) or local (SDK checkouts)")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk (local source)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)

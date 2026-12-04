@@ -40,11 +40,10 @@ func (layout sdkLayout) pythonDir() string {
 	return filepath.Join(layout.root, "py-sdk")
 }
 
-// applySDKSource 按 --sdk-source 把 create-vite 生成的依赖指向本地 SDK 检出。
+// applySDKSource 按 --sdk-source 把生成的依赖指向 registry 或本地 SDK 检出。
 func applySDKSource(target string, options createOptions, stderr io.Writer) error {
 	if options.sdkSource == sdkSourceRegistry {
-		fmt.Fprintln(stderr, "warning: "+uiPackage+" and "+processPackage+` are not published yet;`)
-		fmt.Fprintln(stderr, "         installs will fail until they are, or re-run create with --sdk-source local.")
+		warnUnpublishedRegistryPackages(options.template, stderr)
 		return nil
 	}
 
@@ -79,6 +78,18 @@ func applySDKSource(target string, options createOptions, stderr io.Writer) erro
 		return rewriteGoModReplace(filepath.Join(target, "go.mod"), layout.goDir())
 	default:
 		return nil
+	}
+}
+
+// warnUnpublishedRegistryPackages 提醒尚未发布到 registry 的运行时包。
+func warnUnpublishedRegistryPackages(template string, stderr io.Writer) {
+	switch template {
+	case "node":
+		fmt.Fprintln(stderr, "warning: "+processPackage+" is not published yet;")
+		fmt.Fprintln(stderr, "         npm install will fail until it is, or re-run create with --sdk-source local.")
+	case "python":
+		fmt.Fprintln(stderr, "warning: py-sdk is not published on PyPI yet;")
+		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk-source local.")
 	}
 }
 
@@ -185,7 +196,7 @@ func writePythonSDKNote(layout sdkLayout, target string) error {
 	return nil
 }
 
-// rewriteGoModReplace 把 go.mod 的 replace 指向检出的 SDK。
+// rewriteGoModReplace 把 go.mod 的 replace 指向检出的 SDK；缺失时追加。
 func rewriteGoModReplace(path, sdkDirectory string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -201,10 +212,13 @@ func rewriteGoModReplace(path, sdkDirectory string) error {
 			found = true
 		}
 	}
-	if !found {
-		return fmt.Errorf("%s has no %q directive to rewrite", path, prefix)
+	var updated string
+	if found {
+		updated = strings.Join(lines, "\n")
+	} else {
+		updated = strings.TrimRight(string(data), "\n") + "\n\n" + replacement + "\n"
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
