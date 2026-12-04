@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui",
+  "id": "{{ID}}",
+  "name": "{{NAME}}",
+  "version": "{{VERSION}}",
+  "description": "Remote UI extension scaffolded by agentstudio-ext",
+  "engines": {
+    "agentStudio": ">=0.6.0"
+  },
+  "ui": {
+    "type": "remote",
+    "url": "https://example.com/agent-studio/",
+    "protocol": 1,
+    "allowedOrigins": ["https://example.com"]
+  },
+  "permissions": {
+    "storage": "host"
+  }
+}

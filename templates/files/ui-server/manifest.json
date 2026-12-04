@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui",
+  "id": "{{ID}}",
+  "name": "{{NAME}}",
+  "version": "{{VERSION}}",
+  "description": "Bundled UI extension scaffolded by agentstudio-ext",
+  "engines": {
+    "agentStudio": ">=0.6.0"
+  },
+  "ui": {
+    "type": "bundled",
+    "load": "server",
+    "entry": "ui/index.html",
+    "protocol": 1
+  },
+  "permissions": {
+    "storage": "host"
+  }
+}

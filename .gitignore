@@ -1,0 +1,10 @@
+# Build output
+bin/
+*.exe
+
+# Local SDK checkouts (go-sdk / node-sdk / py-sdk / ui-sdk)
+sdks/
+
+# Editor / OS
+.DS_Store
+Thumbs.db

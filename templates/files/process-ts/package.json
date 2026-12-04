@@ -1,0 +1,17 @@
+{
+  "name": "{{ID}}",
+  "private": true,
+  "version": "{{VERSION}}",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p process/tsconfig.json",
+    "typecheck": "tsc -p process/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aicore-labs/node-sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}

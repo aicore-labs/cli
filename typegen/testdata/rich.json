@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui",
+  "id": "com.example.rich",
+  "name": "富类型示例",
+  "version": "1.0.0",
+  "engines": {
+    "agentStudio": ">=0.6.0"
+  },
+  "runtime": {
+    "kind": "python",
+    "constraint": ">=3.12,<3.16"
+  },
+  "ui": {
+    "type": "bundled",
+    "load": "server",
+    "entry": "ui/index.html",
+    "protocol": 1
+  },
+  "process": {
+    "mode": "worker",
+    "entry": "server.py",
+    "bridge": {
+      "methods": {
+        "echo": {
+          "timeoutMs": 5000,
+          "paramsSchema": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": ["value"]
+          },
+          "resultSchema": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "hello": {
+          "resultSchema": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "user": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "age": {
+                    "type": "integer"
+                  }
+                },
+                "required": ["name"]
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id"]
+                }
+              }
+            },
+            "required": ["message"]
+          }
+        },
+        "watch.add": {
+          "paramsSchema": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": ["live", "delayed"]
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "label": {
+                "type": "string",
+                "const": "watch"
+              },
+              "extra": {
+                "$ref": "#/definitions/unknown"
+              },
+              "user-name": {
+                "type": "string"
+              },
+              "2fa": {
+                "type": "boolean"
+              }
+            },
+            "required": ["mode", "user-name"]
+          },
+          "resultSchema": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": ["ok"]
+          }
+        },
+        "watch_add": {
+          "paramsSchema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "events": ["hello.done", "watch.changed"],
+      "eventSchemas": {
+        "hello.done": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": ["message"]
+        }
+      }
+    }
+  },
+  "agent": {
+    "tools": [
+      {
+        "name": "hello",
+        "displayName": "Say hello",
+        "description": "Greets the user",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["name"]
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": ["message"]
+        },
+        "handler": {
+          "kind": "process",
+          "method": "hello"
+        }
+      },
+      {
+        "name": "2fa",
+        "displayName": "Check code",
+        "description": "Checks a one time code",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            }
+          },
+          "required": ["code"]
+        },
+        "handler": {
+          "kind": "process",
+          "method": "2fa"
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "agentTools": true,
+    "storage": "process"
+  },
+  "settings": [
+    {
+      "key": "GREETING",
+      "title": "Greeting",
+      "type": "string",
+      "default": "Hello"
+    },
+    {
+      "key": "MODE",
+      "title": "Mode",
+      "type": "select",
+      "options": [
+        {
+          "label": "Live",
+          "value": "live"
+        },
+        {
+          "label": "Delayed",
+          "value": "delayed"
+        }
+      ]
+    },
+    {
+      "key": "REFRESH_MS",
+      "title": "Refresh",
+      "type": "number",
+      "default": 500
+    },
+    {
+      "key": "2FA",
+      "title": "Two factor",
+      "type": "boolean"
+    },
+    {
+      "key": "TOKEN",
+      "title": "Token",
+      "type": "secret"
+    }
+  ]
+}

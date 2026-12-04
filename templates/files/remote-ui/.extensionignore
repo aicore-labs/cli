@@ -1,0 +1,4 @@
+# The remote UI is served by your own origin; only the manifest ships.
+docs/
+node_modules/
+*.log

@@ -1,0 +1,69 @@
+// Command process serves the {{NAME}} bridge methods over stdio.
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+
+	"github.com/aicore-labs/go-sdk"
+)
+
+func echo(_ *sdk.Context, params json.RawMessage) (any, error) {
+	if len(params) == 0 {
+		return nil, nil
+	}
+	var value any
+	if err := json.Unmarshal(params, &value); err != nil {
+		return nil, sdk.NewError(sdk.CodeInvalidParams, nil)
+	}
+	return value, nil
+}
+
+// activeServer lets handlers emit bridge events allow-listed in manifest.json.
+var activeServer *sdk.Server
+
+func hello(ctx *sdk.Context, params json.RawMessage) (any, error) {
+	var request struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(params, &request)
+	name := request.Name
+	if name == "" {
+		name = "world"
+	}
+	if err := ctx.Progress(50, "composing greeting", "hello"); err != nil {
+		return nil, err
+	}
+	message := greeting() + ", " + name + "!"
+	if activeServer != nil {
+		_ = activeServer.Notify("hello.done", map[string]any{"message": message})
+	}
+	return map[string]any{"message": message}, nil
+}
+
+// greeting reads the GREETING setting the host injects as EXT_GREETING.
+func greeting() string {
+	if value := os.Getenv("EXT_GREETING"); value != "" {
+		return value
+	}
+	return "Hello"
+}
+
+func main() {
+	log.SetOutput(os.Stderr)
+	server, err := sdk.Serve(sdk.Options{
+		Handlers: map[string]sdk.Handler{
+			"echo":  echo,
+			"hello": hello,
+		},
+	})
+	if err != nil {
+		log.Fatalf("serve: %v", err)
+	}
+	activeServer = server
+	if err := server.Wait(); err != nil {
+		log.Printf("extension stopped: %v", err)
+		os.Exit(1)
+	}
+}

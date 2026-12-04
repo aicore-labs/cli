@@ -1,0 +1,10 @@
+# Only manifest.json and the Vite build output (ui/) ship.
+node_modules/
+src/
+dist/
+index.html
+*.log
+tsconfig.json
+vite.config.ts
+package*.json
+README.md

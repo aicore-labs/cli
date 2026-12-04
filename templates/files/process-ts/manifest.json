@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui",
+  "id": "{{ID}}",
+  "name": "{{NAME}}",
+  "version": "{{VERSION}}",
+  "description": "Node.js process extension scaffolded by agentstudio-ext",
+  "engines": {
+    "agentStudio": ">=0.6.0"
+  },
+  "runtime": {
+    "kind": "node",
+    "constraint": ">=20"
+  },
+  "ui": {
+    "type": "bundled",
+    "load": "server",
+    "entry": "ui/index.html",
+    "protocol": 1
+  },
+  "process": {
+    "mode": "worker",
+    "entry": "process/dist/main.js",
+    "start": "lazy",
+    "idleTimeoutMinutes": 10,
+    "bridge": {
+      "methods": {
+        "echo": {
+          "timeoutMs": 5000,
+          "paramsSchema": {
+            "type": "object",
+            "properties": { "value": { "type": "string" } }
+          },
+          "resultSchema": {
+            "type": "object",
+            "properties": { "value": { "type": "string" } }
+          }
+        },
+        "hello": {
+          "timeoutMs": 5000,
+          "paramsSchema": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } }
+          },
+          "resultSchema": {
+            "type": "object",
+            "properties": { "message": { "type": "string" } },
+            "required": ["message"]
+          }
+        }
+      },
+      "events": ["hello.done"],
+      "eventSchemas": {
+        "hello.done": {
+          "type": "object",
+          "properties": { "message": { "type": "string" } },
+          "required": ["message"]
+        }
+      }
+    }
+  },
+  "agent": {
+    "tools": [
+      {
+        "name": "hello",
+        "displayName": "Say hello",
+        "description": "Greets the user with the configured GREETING setting",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" }
+          }
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": { "message": { "type": "string" } },
+          "required": ["message"]
+        },
+        "handler": {
+          "kind": "process",
+          "method": "hello"
+        }
+      }
+    ]
+  },
+  "permissions": {
+    "agentTools": true,
+    "storage": "host"
+  },
+  "settings": [
+    {
+      "key": "GREETING",
+      "title": "Greeting",
+      "description": "Prefix used by the hello handler",
+      "type": "string",
+      "default": "Hello",
+      "env": "EXT_GREETING"
+    }
+  ]
+}
