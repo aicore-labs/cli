@@ -367,7 +367,7 @@ func runPythonCommand(ctx context.Context, path string, args []string, dir strin
 	}
 	command := exec.CommandContext(ctx, path, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), additions...)
+	command.Env = replaceEnv(os.Environ(), additions)
 	command.Stdout = stderr
 	command.Stderr = stderr
 	return command.Run()
