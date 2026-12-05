@@ -73,7 +73,7 @@ aiext --version
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
 | `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--ui-arg`、`--install`、`--start`、`--sdk auto\|local\|registry`、`--sdk-root` |
-| `dev [dir]` | 开发调试：默认常驻进程并监听源码；`--once` 执行一次调用；`--list` 只列方法 | `--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--no-build`、`--data-dir` |
+| `dev [dir]` | 开发入口：默认构建进程、启动 UI dev server 并写入 `ui.devUrl`；`--bridge` 常驻进程调试；`--once` 执行一次调用；`--list` 只列方法 | `--bridge`、`--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--no-build`、`--data-dir` |
 | `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
 | `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
 | `pack [dir]` | 构建、校验后写出确定性 zip（默认 `<dir>/dist/<id>-<version>.zip`），并在写完回读校验 | `-o`、`--ignore`、`--build`、`--no-build`、`--sign`、`--json` |
@@ -90,7 +90,8 @@ aiext --version
 | `2` | 参数或用法错误（缺少参数、未知子命令、未知选项） |
 
 `check --json` 和 `pack --json` 只向 stdout 写入一份 JSON；人类可读进度与警告走
-stderr。`dev` 的 stdout 是逐帧 JSONL，`--pretty` 只改变缩进。
+stderr。`dev --bridge` / `dev --once` 的 stdout 是逐帧 JSONL，`--pretty` 只改变
+缩进；默认宿主开发模式只输出人类可读的进度。
 
 ### 命令迁移
 
@@ -162,8 +163,8 @@ aiext create my-ext --template node --ui react-ts \
   `--interactive`、`--overwrite` 由 aiext 管理，不能透传。
 - 交互模式保留 create-vite 的完整选择（framework/variant、custom starter、
   linter、DevTools）；scaffold 阶段始终不安装依赖、不启动 dev server。
-  生成完成后再选择 `npm install` / `npm install && npm run dev`，或用
-  `--install` / `--start` 直接指定。
+  生成完成后再选择 `npm install` / 安装并开始开发，或用 `--install` / `--start`
+  直接指定；`--start` 对 bundled 模板执行 `aiext dev`。
 - 脚手架始终在 `<dir>/aiext-scaffold` 中执行，成功后移动到目标目录；失败或
   取消不会留下半成品。
 - `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
@@ -199,12 +200,12 @@ aiext create my-ext --template node --ui react-ts \
   阶段明确报错。
 - `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url` 的 HTTPS
   origin，zip 里只打 `manifest.json`。
-- 顺序：`npm install` 后直接 `aiext pack`；`pack` 会构建进程和 UI，再校验并
-  打包。只有需要单独查看 UI 构建产物时才运行 `npm run build`。
-- UI 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
-  （如 `http://localhost:5173`），打包前移除。
-- 进程开发：`aiext dev` 自动构建进程（Go/Node）并常驻监听源码；
-  `aiext dev --once` 用于一次性调用。
+- 顺序：`aiext dev`（按需自动 `npm install`）→ `aiext pack`；`pack` 会构建
+  进程和 UI，再校验并打包。只有需要单独查看 UI 构建产物时才运行
+  `npm run build`。
+- 开发：`aiext dev` 一条命令完成进程构建、UI 依赖安装、Vite 启动和
+  `ui.devUrl` 写入；Ctrl+C 退出时恢复 `manifest.json`。
+- 只调进程：`aiext dev --bridge` 常驻独立进程，`aiext dev --once` 一次性调用。
 - 开发目录由宿主自动监听，不再需要手动开关。
 - 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
   SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
@@ -219,15 +220,31 @@ create-vite 失败或产物不是 Vite 工程为 `1`。
 ## dev
 
 ```bash
-aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
-  [--params-file params.json] [--timeout 10s] [--command "python main.py"] \
-  [--pretty] [--watch] [--build <command>|--no-build] [--data-dir .aiext/data]
+aiext dev [dir] [--bridge] [--once] [--list] [--method echo] \
+  [--params '{"value":"hi"}'] [--params-file params.json] [--timeout 10s] \
+  [--command "python main.py"] [--pretty] [--watch] \
+  [--build <command>|--no-build] [--data-dir .aiext/data]
 ```
 
-`dev` 不依赖宿主，直接按清单拉起进程。默认是常驻开发循环：发送 `initialize`
-后持续输出帧，监听 `manifest.json` 与进程源码，变化后重启；`--once` 退化为
-一次性的 `initialize → 可选调用 → $/shutdown`。调试时请在宿主里停用同一扩展，
-避免宿主自动启动的进程与 `dev` 启动的进程同时消费桥接。
+默认是宿主开发模式：`aiext dev` 负责把工程准备成宿主可直接加载的开发目录。
+
+1. 缺少 `node_modules` 时执行 `npm install`。
+2. 构建进程（Go/Node 自动识别，`--build` / `--no-build` 可覆盖）。
+3. 缺少 `ui.entry` 时先构建一次 UI（宿主安装开发目录时仍会校验入口文件）。
+4. 启动 Vite：`npm run dev -- --host <host> --port <port> --strictPort`。
+5. 在 `manifest.json` 写入 `ui.devUrl`（默认 `http://127.0.0.1:5173`），
+   退出时恢复原文件。
+6. 打印宿主开发目录路径、进程二进制路径和下一步操作。
+
+宿主自己启动扩展进程，因此默认模式不会额外拉起 `extension.exe`。把命令打印的
+目录加入宿主的开发目录后，UI 走 Vite，进程由宿主管理。进程源码变化时 `dev`
+会重新构建二进制；宿主 devlink 监听 `bin/`，会重启扩展。Ctrl+C 停止 Vite 并
+恢复 `manifest.json`。
+
+`--bridge` 回到独立进程调试模式：发送 `initialize` 后持续输出帧，监听
+`manifest.json` 与进程源码，变化后重启；`--once` 退化为一次性的
+`initialize → 可选调用 → $/shutdown`。调试时请在宿主里停用同一扩展，避免宿主
+自动启动的进程与 `--bridge` 启动的进程同时消费桥接。
 
 | `runtime.kind` | 命令 |
 |---|---|
@@ -237,19 +254,23 @@ aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
 | `system` | 包内存在的 `entry` 路径，否则当成 PATH 命令名 |
 | 任意 | `--command` 覆盖（支持引号，例如 `--command "python main.py"`） |
 
+- `--bridge`：使用独立进程调试模式，不启动 UI dev server，也不写
+  `ui.devUrl`。不能与 `--once` / `--list` 同用。
 - `--list`：只读取清单并列出 `process.bridge.methods`，不启动进程。
 - `--once`：一次性执行；`--method`、`--params`、`--params-file`、`--timeout`
   只在这个模式下生效。`--method` 必须配合 `--once`。
 - `--params-file`：从文件读取 JSON；传 `-` 从 stdin 读取。不能与 `--params` 同时使用。
+- `--pretty` / `--command` / `--data-dir`：只在 `--bridge` / `--once` 下可用。
 - `--pretty`：缩进每一帧 JSON；默认输出紧凑 JSONL。
-- `--watch`：默认开启；监听清单、`package.json`/`go.mod` 等根文件与 `process/`
-  源码，忽略 `node_modules`、`dist`、`build`、`bin`、`__pycache__`、`.venv` 等；
-  传 `--watch=false` 关闭。
+- `--watch`：默认开启。宿主模式监听 `manifest.json` 与进程源码并重新构建；
+  `--bridge` 监听后重启进程。忽略 `node_modules`、`dist`、`build`、`bin`、
+  `__pycache__`、`.venv` 等；传 `--watch=false` 关闭。
 - 自动构建：`binary` 且存在 `go.mod` + `process/` 时执行
   `go build -trimpath -o <entry> ./process`；`node` 且 `package.json` 有
   `build:process` 时执行 `npm run build:process`；`python` / `system` 跳过。
-- `--build`：覆盖自动构建命令。非 binary 运行时构建失败会保留当前进程；
-  binary 在 Windows 下会先停进程再构建，避免可执行文件被占用。
+- `--build`：覆盖自动构建命令。宿主模式在源码变化后重新构建；`--bridge`
+  在重启前构建。非 binary 运行时构建失败会保留当前进程；binary 在 Windows
+  下会先停进程再构建，避免可执行文件被占用。
 - `--no-build`：跳过自动构建，使用已有进程二进制。与 `--build` 互斥。
 - `--data-dir`：持久化数据目录；缺省使用临时目录并在退出时删除。
 - 环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/

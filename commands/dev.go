@@ -21,7 +21,7 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageDev = "usage: aiext dev [<dir>] [--once] [--list] [--method <name>] " +
+const usageDev = "usage: aiext dev [<dir>] [--bridge] [--once] [--list] [--method <name>] " +
 	"[--params <json>|--params-file <path|->] [--timeout 10s] [--command <override>] " +
 	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>]"
 
@@ -50,6 +50,7 @@ type devOptions struct {
 	dir     string
 	list    bool
 	once    bool
+	bridge  bool
 	method  string
 	params  string
 	timeout time.Duration
@@ -65,6 +66,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("dev", usageDev, stderr)
 	list := set.Bool("list", false, "list bridge methods without starting the process")
 	once := set.Bool("once", false, "initialize, run an optional method, then shut down")
+	bridge := set.Bool("bridge", false, "run the standalone process bridge loop instead of host dev mode")
 	method := set.String("method", "", "bridge method to call after initialize (requires --once)")
 	params := set.String("params", "", "JSON params for --method (defaults to {})")
 	paramsFile := set.String("params-file", "", "read JSON params from a file, or - for stdin")
@@ -83,15 +85,29 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	if len(positionals) > 1 {
 		return usageErrorf(set, stderr, "dev accepts at most one <dir> argument")
 	}
-	if *list && (*once || *method != "" || *params != "" || *paramsFile != "" || *build != "" || *noBuild || *dataDir != "") {
+	if *list && (*once || *bridge || *method != "" || *params != "" || *paramsFile != "" || *build != "" || *noBuild || *dataDir != "") {
 		return usageErrorf(set, stderr,
-			"--list cannot be combined with --once, --method, --params, --build, --no-build or --data-dir")
+			"--list cannot be combined with --once, --bridge, --method, --params, --build, --no-build or --data-dir")
+	}
+	if *bridge && (*once || *list) {
+		return usageErrorf(set, stderr, "--bridge cannot be combined with --once or --list")
 	}
 	if *build != "" && *noBuild {
 		return usageErrorf(set, stderr, "--build and --no-build are mutually exclusive")
 	}
 	if *method != "" && !*once {
 		return usageErrorf(set, stderr, "--method requires --once")
+	}
+	if !*once && !*list && !*bridge {
+		if *command != "" {
+			return usageErrorf(set, stderr, "--command requires --once or --bridge")
+		}
+		if *pretty {
+			return usageErrorf(set, stderr, "--pretty requires --once or --bridge")
+		}
+		if *dataDir != "" {
+			return usageErrorf(set, stderr, "--data-dir requires --once or --bridge")
+		}
 	}
 	if *params != "" && *paramsFile != "" {
 		return usageErrorf(set, stderr, "--params and --params-file are mutually exclusive")
@@ -118,6 +134,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 		dir:     targetOrDefault(firstPositional(positionals)),
 		list:    *list,
 		once:    *once,
+		bridge:  *bridge,
 		method:  *method,
 		params:  paramsJSON,
 		timeout: *timeout,
@@ -135,8 +152,10 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 		err = listDevMethods(options, stdout)
 	case options.once:
 		err = runDevOnce(options, stdout, stderr)
-	default:
+	case options.bridge:
 		err = runDevLoop(options, stdout, stderr)
+	default:
+		err = runDevHost(options, stdout, stderr)
 	}
 	if err != nil {
 		return failf(stderr, "%v", err)
@@ -283,7 +302,11 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 	}
 	defer cleanup()
 	start := func(item manifest.Manifest, root string, spec commandSpec) (*extensionProcess, error) {
-		return startDevProcess(item, root, spec, dataDirectory, stdout, stderr, options.pretty, true)
+		process, err := startDevProcess(item, root, spec, dataDirectory, stdout, stderr, options.pretty, true)
+		if err == nil {
+			fmt.Fprintln(stderr, "dev: bridge running; press Ctrl+C to stop")
+		}
+		return process, err
 	}
 
 	if err := build(item, root); err != nil {
@@ -643,10 +666,18 @@ func (p *extensionProcess) stop() {
 	}
 	p.stopped = true
 	_ = p.stdin.Close()
-	if runtime.GOOS == "windows" {
-		_ = exec.Command("taskkill", "/PID", strconv.Itoa(p.command.Process.Pid), "/T", "/F").Run()
+	stopCommandTree(p.command)
+}
+
+// stopCommandTree ends a child process and its descendants.
+func stopCommandTree(command *exec.Cmd) {
+	if command == nil || command.Process == nil {
+		return
 	}
-	_ = p.command.Process.Kill()
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/PID", strconv.Itoa(command.Process.Pid), "/T", "/F").Run()
+	}
+	_ = command.Process.Kill()
 }
 
 // decodeReply 判断一帧是否是我们发出的请求的应答。

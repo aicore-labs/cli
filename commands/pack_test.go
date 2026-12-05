@@ -110,6 +110,25 @@ func TestPackProducesIdenticalBytesAcrossRuns(t *testing.T) {
 	}
 }
 
+func TestPackStripsDevURLFromZip(t *testing.T) {
+	files := validPackageFiles()
+	files["manifest.json"] = strings.Replace(minimalManifest,
+		`"ui": {"type": "bundled"`,
+		`"ui": {"devUrl": "http://127.0.0.1:5173", "type": "bundled"`, 1)
+	directory := writePackage(t, files)
+	out := filepath.Join(t.TempDir(), "ext.zip")
+
+	code, _, stderr := runCLI("pack", directory, "-o", out)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	entries := zipEntries(t, out)
+	if strings.Contains(entries["manifest.json"], "devUrl") {
+		t.Fatalf("packed manifest still contains devUrl: %s", entries["manifest.json"])
+	}
+	assertFileContains(t, filepath.Join(directory, "manifest.json"), "devUrl")
+}
+
 func TestPackRejectsInvalidPackageWithoutLeavingOutput(t *testing.T) {
 	directory := writePackage(t, map[string]string{"manifest.json": minimalManifest})
 	out := filepath.Join(t.TempDir(), "ext.zip")

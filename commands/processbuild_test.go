@@ -94,7 +94,7 @@ func TestResolveProcessBuildSkipsUnknownLayouts(t *testing.T) {
 func TestBuildBundledUISkipsWithoutPackageJSON(t *testing.T) {
 	root := t.TempDir()
 	item := manifest.Manifest{UI: manifest.UI{Type: manifest.UITypeBundled, Entry: "ui/index.html"}}
-	if err := buildBundledUI(root, item, io.Discard); err != nil {
+	if err := buildBundledUI("test", root, item, io.Discard); err != nil {
 		t.Fatalf("buildBundledUI: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestBuildBundledUIRequiresNodeModules(t *testing.T) {
 		"package.json": `{"scripts":{"build":"vite build"}}`,
 	})
 	item := manifest.Manifest{UI: manifest.UI{Type: manifest.UITypeBundled, Entry: "ui/index.html"}}
-	err := buildBundledUI(root, item, io.Discard)
+	err := buildBundledUI("test", root, item, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "npm install") {
 		t.Fatalf("buildBundledUI error = %v, want npm install hint", err)
 	}

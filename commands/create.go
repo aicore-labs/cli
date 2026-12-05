@@ -46,7 +46,7 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	var uiArgs stringListFlag
 	set.Var(&uiArgs, "ui-arg", "extra create-vite boolean flag (repeatable), e.g. --ui-arg=--eslint")
 	install := set.Bool("install", false, "run npm install after the extension is generated")
-	start := set.Bool("start", false, "run npm install && npm run dev after the extension is generated")
+	start := set.Bool("start", false, "run npm install and start development after the extension is generated")
 	sdkSource := set.String("sdk", "", "auto (detect local SDK checkouts), local or registry")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
 
@@ -194,7 +194,7 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := runPostCreate(target, action); err != nil {
+	if err := runPostCreate(target, action, options.template); err != nil {
 		return err
 	}
 	if action != postCreateStart {
@@ -328,8 +328,7 @@ func printNextSteps(out io.Writer, options createOptions, installed bool) {
 
 func nextSteps(options createOptions, installed bool) []string {
 	root := options.dir
-	install := fmt.Sprintf("cd %s && npm install", root)
-	develop := fmt.Sprintf("aiext dev %s", root)
+	develop := fmt.Sprintf("cd %s && aiext dev", root)
 	pack := fmt.Sprintf("aiext pack %s", root)
 
 	if options.template == "remote-ui" {
@@ -348,12 +347,6 @@ func nextSteps(options createOptions, installed bool) []string {
 	steps := make([]string, 0, 3)
 	if options.template == "python" {
 		steps = append(steps, fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root))
-	}
-	if !installed {
-		steps = append(steps, install)
-	}
-	if options.template == "ui-server" {
-		return append(steps, pack)
 	}
 	return append(steps, develop, pack)
 }

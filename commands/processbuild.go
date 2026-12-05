@@ -76,7 +76,7 @@ func buildProcess(label, root string, item manifest.Manifest, override string, s
 }
 
 // buildBundledUI rebuilds a bundled UI with the project's npm script.
-func buildBundledUI(root string, item manifest.Manifest, stderr io.Writer) error {
+func buildBundledUI(label, root string, item manifest.Manifest, stderr io.Writer) error {
 	if item.UI.Type != manifest.UITypeBundled {
 		return nil
 	}
@@ -98,16 +98,16 @@ func buildBundledUI(root string, item manifest.Manifest, stderr io.Writer) error
 		if fileExists(filepath.Join(root, filepath.FromSlash(item.UI.Entry))) {
 			return nil
 		}
-		return errors.New("no UI build script in package.json; run npm run build before packing or use --no-build")
+		return errors.New("no UI build script in package.json; run npm run build before starting or use --no-build")
 	}
 	if !dirExists(filepath.Join(root, "node_modules")) {
-		return errors.New("node_modules is missing; run npm install before packing or use --no-build")
+		return errors.New("node_modules is missing; run npm install")
 	}
+	fmt.Fprintf(stderr, "%s: build UI: npm run %s\n", label, script)
 	npm, err := exec.LookPath("npm")
 	if err != nil {
 		return errors.New("npm was not found: building the UI needs Node.js and npm on PATH")
 	}
-	fmt.Fprintf(stderr, "pack: build UI: npm run %s\n", script)
 	command := exec.Command(npm, "run", script)
 	command.Dir = root
 	command.Stdout = stderr

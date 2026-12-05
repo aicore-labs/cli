@@ -53,8 +53,8 @@ All templates use the three placeholders in `manifest.json`.
   place instead of writing a broken package.
 - Scaffolding always runs in `<dir>/aiext-scaffold` and is moved into the target
   after success. create-vite never installs or starts a dev server during this
-  phase (`--no-immediate`); aiext offers `npm install` / `npm run dev` after
-  patching, or accepts `--install` / `--start`.
+  phase (`--no-immediate`); aiext offers `npm install` or install + `aiext dev`
+  after patching, and accepts `--install` / `--start`.
 - Extra create-vite boolean flags can be forwarded with repeated `--ui-arg`,
   for example `--ui-arg=--eslint --ui-arg=--devtools`. Flags aiext manages
   (`--template`, `--immediate`, `--interactive`, `--overwrite`) are rejected.
@@ -103,13 +103,15 @@ Use the checkout you are working in:
 | Template | Next steps |
 |---|---|
 | `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
-| `ui-server` | `npm install`, then `aiext pack .` (builds the UI) |
-| `node` | `npm install`, `aiext dev .`, `aiext pack .` |
-| `python` | `pip install -e …/sdks/py-sdk`, `npm install`, `aiext dev .`, `aiext pack .` |
-| `go` | `npm install`, `aiext dev .`, `aiext pack .` |
+| `ui-server` | `aiext dev .`, then `aiext pack .` |
+| `node` | `aiext dev .`, then `aiext pack .` |
+| `python` | `pip install -e …/sdks/py-sdk`, `aiext dev .`, `aiext pack .` |
+| `go` | `aiext dev .`, then `aiext pack .` |
 
-For bundled templates, `aiext pack` builds the process and UI before packing;
-`npm run build` is only needed when you want the UI output without packaging.
+For bundled templates, `aiext dev` installs UI dependencies when needed, builds
+the process, starts Vite and manages `ui.devUrl`; `aiext pack` builds the process
+and UI before packing. `npm run build` is only needed when you want the UI output
+without packaging.
 
 Then, for every template:
 

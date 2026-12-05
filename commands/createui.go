@@ -29,7 +29,7 @@ var (
 	uiPreflightFunc    = preflightCreateVite
 	uiPostCreateFunc   = promptPostCreate
 	uiInstallFunc      = runNPMInstall
-	uiStartFunc        = runNPMRunDev
+	uiStartFunc        = runAIExtDev
 )
 
 // stdinIsTerminal reports whether both stdin and stdout are attached to a terminal.
@@ -235,7 +235,7 @@ func promptPostCreate(out io.Writer) (postCreateAction, error) {
 	fmt.Fprintln(out, "after creating the extension:")
 	fmt.Fprintln(out, "  1) do nothing")
 	fmt.Fprintln(out, "  2) npm install")
-	fmt.Fprintln(out, "  3) npm install && npm run dev")
+	fmt.Fprintln(out, "  3) npm install, then start development")
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Fprint(out, "choice [1-3]: ")
@@ -258,8 +258,8 @@ func promptPostCreate(out io.Writer) (postCreateAction, error) {
 	}
 }
 
-// runPostCreate installs dependencies and optionally starts the dev server.
-func runPostCreate(target string, action postCreateAction) error {
+// runPostCreate installs dependencies and optionally starts development.
+func runPostCreate(target string, action postCreateAction, template string) error {
 	if action == postCreateNone {
 		return nil
 	}
@@ -267,6 +267,9 @@ func runPostCreate(target string, action postCreateAction) error {
 		return err
 	}
 	if action == postCreateStart {
+		if template == "remote-ui" {
+			return runNPMRunDev(target)
+		}
 		return uiStartFunc(target)
 	}
 	return nil
@@ -284,6 +287,22 @@ func runNPMInstall(target string) error {
 	command.Stderr = os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("npm install failed: %w", err)
+	}
+	return nil
+}
+
+func runAIExtDev(target string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locate aiext: %w", err)
+	}
+	command := exec.Command(executable, "dev", target)
+	command.Dir = target
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("aiext dev failed: %w", err)
 	}
 	return nil
 }
@@ -575,16 +594,16 @@ func writeDelegatedReadme(target string, options createOptions) error {
 	switch options.template {
 	case "node":
 		processLayout = "- `process/` — Node bridge handlers, compiled to `process/dist/main.js` by `aiext dev` / `aiext pack`\n"
-		processBuild = "`aiext dev` compiles the process and starts the bridge; `aiext pack` compiles the process and UI before packing."
-		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
+		processBuild = "`aiext dev` compiles the process, starts the UI dev server and points `ui.devUrl` at it; `aiext pack` compiles the process and UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\nFor a standalone process bridge, use `aiext dev . --bridge`.\n\n"
 	case "python":
 		processLayout = "- `process/main.py` — Python bridge handlers (install the SDK as described in `process/SDK_LOCAL.md`)\n"
-		processBuild = "The Python process runs directly from `process/main.py`; `aiext pack` builds the UI before packing."
-		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
+		processBuild = "`aiext dev` runs the Python process from `process/main.py` and starts the UI dev server; `aiext pack` builds the UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params-file params.json\n~~~\n\nFor a standalone process bridge, use `aiext dev . --bridge`.\n\n"
 	case "go":
 		processLayout = "- `process/` — Go bridge compiled to `bin/<os>/<arch>/extension<ext>` by `aiext dev` / `aiext pack`\n"
-		processBuild = "`aiext dev` compiles the Go process and starts the bridge; `aiext pack` compiles the process and UI before packing."
-		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
+		processBuild = "`aiext dev` compiles the Go process, starts the UI dev server and points `ui.devUrl` at it; `aiext pack` compiles the process and UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\nFor a standalone process bridge, use `aiext dev . --bridge`.\n\n"
 	}
 	content := strings.ReplaceAll(delegatedReadmeTemplate, "~", "`")
 	content = fmt.Sprintf(content, name, options.template, processLayout, processBuild, processSteps)
@@ -702,23 +721,28 @@ already declared; ~window.popout~ is allowed unless you set ~ui.allowPopout: fal
 ## Develop
 
 ~~~bash
-npm run dev
+aiext dev
 ~~~
 
-Add ~ui.devUrl: "http://localhost:5173"~ to ~manifest.json~, install the
-folder as an unpacked extension, and remove ~ui.devUrl~ before packing.
-The host watches development folders automatically; there is no toggle.
+~aiext dev~ installs UI dependencies when needed, builds ~ui/entry~ once so the
+host can install the folder, starts Vite on ~http://127.0.0.1:5173~ and writes
+~ui.devUrl~ to ~manifest.json~. Packages with a process also get it built
+first. Add the folder printed by the command as a development extension once;
+the host loads the Vite URL and reloads UI changes automatically. Ctrl+C stops
+Vite and restores ~manifest.json~.
 
-For the process, run ~aiext dev~ to keep it alive and restart on source changes,
-or ~aiext dev --once --method echo~ for a one-shot call.
+Process sources rebuild on save and the host restarts the extension when the
+binary changes.
 
 %s## Check and pack
 
 ~~~bash
-npm run build
 aiext check .
 aiext pack .
 ~~~
+
+~aiext pack~ builds the process and UI and removes the temporary ~ui.devUrl~
+before writing the zip.
 
 The host CSP is ~script-src 'self'~: no CDN imports, no inline scripts, no ~eval~.
 Bundle every dependency and ship fonts/images from the package.
