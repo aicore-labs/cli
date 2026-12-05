@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aicore-labs/ext/install"
 	"github.com/aicore-labs/ext/manifest"
@@ -156,6 +159,19 @@ func TestEnsureDevUIRejectsMissingDevScript(t *testing.T) {
 	err = ensureDevUI(root, item, os.Stderr)
 	if err == nil || !strings.Contains(err.Error(), "no dev script") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestWaitForPortStopsOnContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	err := waitForPort(ctx, "127.0.0.1", "1", make(chan error), time.Second)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v, want context.Canceled", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("waitForPort ignored cancellation for %s", elapsed)
 	}
 }
 

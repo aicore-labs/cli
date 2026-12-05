@@ -35,14 +35,29 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("resolve package root: %w", err)
 	}
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stopSignals()
+
 	// Install UI dependencies first: the Node process build needs node_modules.
 	if err := ensureDevUI(root, item, stderr); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	if item.Process != nil && !options.noBuild {
 		if err := buildProcessForDev(root, item, options.build, stderr); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return err
 		}
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	devURL, cleanupURL, err := ensureDevURL(root)
 	if err != nil {
@@ -50,8 +65,11 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 	}
 	defer cleanupURL()
 
-	server, err := startDevUIServer(root, devURL, stderr)
+	server, err := startDevUIServer(ctx, root, devURL, stderr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	defer server.stop()
@@ -63,9 +81,6 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "dev: Agent Studio -> 扩展 -> 开发目录 -> %s\n", root)
 	fmt.Fprintln(stdout, "dev: Ctrl+C stops the UI server and restores manifest.json")
-
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stopSignals()
 
 	changes := make(chan struct{}, 1)
 	var watchCancel context.CancelFunc
@@ -254,7 +269,7 @@ func (s *devUIServer) stop() {
 	stopCommandTree(s.command)
 }
 
-func startDevUIServer(root, devURL string, stderr io.Writer) (*devUIServer, error) {
+func startDevUIServer(ctx context.Context, root, devURL string, stderr io.Writer) (*devUIServer, error) {
 	parsed, err := url.Parse(devURL)
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid ui.devUrl %q", devURL)
@@ -280,18 +295,20 @@ func startDevUIServer(root, devURL string, stderr io.Writer) (*devUIServer, erro
 	}
 	server := &devUIServer{command: command, exit: make(chan error, 1)}
 	go func() { server.exit <- command.Wait() }()
-	if err := waitForPort(host, port, server.exit, 30*time.Second); err != nil {
+	if err := waitForPort(ctx, host, port, server.exit, 30*time.Second); err != nil {
 		server.stop()
 		return nil, err
 	}
 	return server, nil
 }
 
-func waitForPort(host, port string, exit <-chan error, timeout time.Duration) error {
+func waitForPort(ctx context.Context, host, port string, exit <-chan error, timeout time.Duration) error {
 	address := net.JoinHostPort(host, port)
 	deadline := time.Now().Add(timeout)
 	for {
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case err := <-exit:
 			return fmt.Errorf("UI dev server exited before it was ready: %v", err)
 		default:

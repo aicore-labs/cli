@@ -23,7 +23,9 @@ import (
 
 const usageDev = "usage: aiext dev [<dir>] [--bridge] [--once] [--list] [--method <name>] " +
 	"[--params <json>|--params-file <path|->] [--timeout 10s] [--command <override>] " +
-	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>]"
+	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>]\n\n" +
+	"default: build the process, start the UI dev server and write ui.devUrl; " +
+	"--bridge keeps the standalone process loop"
 
 const (
 	devRequestID       = 1
@@ -73,10 +75,10 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	timeout := set.Duration("timeout", 10*time.Second, "how long to wait for the reply in --once mode")
 	command := set.String("command", "", "override the resolved process command")
 	pretty := set.Bool("pretty", false, "indent JSON frames for humans")
-	watch := set.Bool("watch", true, "watch manifest and process sources and restart")
-	build := set.String("build", "", "command to run before start and each restart")
-	noBuild := set.Bool("no-build", false, "skip the inferred process build before start")
-	dataDir := set.String("data-dir", "", "persistent data directory (default temporary)")
+	watch := set.Bool("watch", true, "watch process sources and rebuild (--bridge restarts)")
+	build := set.String("build", "", "command to run before each process build")
+	noBuild := set.Bool("no-build", false, "skip the process build; the UI dev server still starts")
+	dataDir := set.String("data-dir", "", "persistent data directory for --bridge / --once (default temporary)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
