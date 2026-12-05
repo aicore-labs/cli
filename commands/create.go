@@ -15,8 +15,8 @@ import (
 )
 
 const usageCreate = "usage: aiext create [<dir>] [--id <id>] [--name <name>] [--version 0.1.0] " +
-	"[--template remote-ui|ui-server|node|python|go] [--ui <create-vite-template>] " +
-	"[--sdk auto|local|registry] [--sdk-root <path>]"
+	"[--template remote-ui|ui-server|node|python|go] [--ui <create-vite-template>] [--ui-arg <flag>] " +
+	"[--install] [--start] [--sdk auto|local|registry] [--sdk-root <path>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
 var extensionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
@@ -25,12 +25,15 @@ var extensionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 type createOptions struct {
 	template   string
 	uiTemplate string
+	uiArgs     []string
 	dir        string
 	id         string
 	name       string
 	version    string
 	sdkSource  string
 	sdkRoot    string
+	install    bool
+	start      bool
 }
 
 func runCreate(args []string, stdout, stderr io.Writer) int {
@@ -40,6 +43,10 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	version := set.String("version", "0.1.0", "extension version (SemVer)")
 	templateFlag := set.String("template", "", "extension template: remote-ui, ui-server, node, python or go")
 	uiTemplate := set.String("ui", "", "create-vite template, e.g. react-ts (needed for non-interactive runs)")
+	var uiArgs stringListFlag
+	set.Var(&uiArgs, "ui-arg", "extra create-vite boolean flag (repeatable), e.g. --ui-arg=--eslint")
+	install := set.Bool("install", false, "run npm install after the extension is generated")
+	start := set.Bool("start", false, "run npm install && npm run dev after the extension is generated")
 	sdkSource := set.String("sdk", "", "auto (detect local SDK checkouts), local or registry")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
 
@@ -49,6 +56,9 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(positionals) > 1 {
 		return usageErrorf(set, stderr, "create accepts at most one <dir> argument")
+	}
+	if err := validateUIArgs(uiArgs); err != nil {
+		return usageErrorf(set, stderr, "%v", err)
 	}
 	target := targetOrDefault(firstPositional(positionals))
 
@@ -98,12 +108,15 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	options := createOptions{
 		template:   templateName,
 		uiTemplate: ui,
+		uiArgs:     append([]string(nil), uiArgs...),
 		dir:        target,
 		id:         id,
 		name:       *name,
 		version:    *version,
 		sdkSource:  source,
 		sdkRoot:    root,
+		install:    *install,
+		start:      *start,
 	}
 	if options.name == "" {
 		options.name = options.id
@@ -158,7 +171,8 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	}
 
 	values := map[string]string{"{{ID}}": options.id, "{{NAME}}": options.name, "{{VERSION}}": options.version}
-	if err := uiScaffoldFunc(target, options.uiTemplate); err != nil {
+	scaffold := scaffoldOptions{template: options.uiTemplate, uiArgs: options.uiArgs}
+	if err := uiScaffoldFunc(target, scaffold); err != nil {
 		return discardOnFailure(target, created, err)
 	}
 	if err := writeTemplate(target, options.template, values); err != nil {
@@ -175,8 +189,32 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	}
 
 	fmt.Fprintf(stdout, "created %s template %s@%s in %s\n", options.template, options.id, options.version, target)
-	printNextSteps(stdout, options)
+
+	action, err := resolvePostCreate(options, stdout)
+	if err != nil {
+		return err
+	}
+	if err := runPostCreate(target, action); err != nil {
+		return err
+	}
+	if action != postCreateStart {
+		printNextSteps(stdout, options, action == postCreateInstall)
+	}
 	return nil
+}
+
+// resolvePostCreate prefers explicit flags and only asks on a real terminal.
+func resolvePostCreate(options createOptions, out io.Writer) (postCreateAction, error) {
+	if options.start {
+		return postCreateStart, nil
+	}
+	if options.install {
+		return postCreateInstall, nil
+	}
+	if !uiTerminalFunc() {
+		return postCreateNone, nil
+	}
+	return uiPostCreateFunc(out)
 }
 
 // discardOnFailure 删除本次新建的目录，避免留下半成品；已存在的空目录保持原样。
@@ -281,44 +319,48 @@ func verifyGeneratedManifest(target string) error {
 }
 
 // printNextSteps 按模板打印后续命令。
-func printNextSteps(out io.Writer, options createOptions) {
+func printNextSteps(out io.Writer, options createOptions, installed bool) {
 	fmt.Fprintln(out, "\nnext steps:")
-	for index, step := range nextSteps(options) {
+	for index, step := range nextSteps(options, installed) {
 		fmt.Fprintf(out, "  %d. %s\n", index+1, step)
 	}
 }
 
-func nextSteps(options createOptions) []string {
+func nextSteps(options createOptions, installed bool) []string {
 	root := options.dir
 	runEcho := fmt.Sprintf("aiext dev %s --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
+	buildUI := fmt.Sprintf("cd %s && npm install && npm run build", root)
+	if installed {
+		buildUI = fmt.Sprintf("cd %s && npm run build", root)
+	}
 
 	steps := map[string][]string{
 		"remote-ui": {
-			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			buildUI,
 			fmt.Sprintf("deploy %s/ui to the HTTPS origin in ui.url and keep ui.allowedOrigins in sync", root),
 			fmt.Sprintf("aiext check %s", root),
 			fmt.Sprintf("aiext pack %s", root),
 		},
 		"ui-server": {
-			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			buildUI,
 			fmt.Sprintf("aiext check %s", root),
 			fmt.Sprintf("aiext pack %s", root),
 		},
 		"node": {
-			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			buildUI,
 			runEcho,
 			fmt.Sprintf("aiext check %s", root),
 			fmt.Sprintf("aiext pack %s", root),
 		},
 		"python": {
 			fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root),
-			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			buildUI,
 			runEcho,
 			fmt.Sprintf("aiext check %s", root),
 			fmt.Sprintf("aiext pack %s", root),
 		},
 		"go": {
-			fmt.Sprintf("cd %s && npm install && npm run build", root),
+			buildUI,
 			fmt.Sprintf("cd %s && ./build.ps1 (Windows) or ./build.sh", root),
 			runEcho,
 			fmt.Sprintf("aiext check %s", root),

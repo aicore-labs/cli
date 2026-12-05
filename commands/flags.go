@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // newFlagSet 创建子命令参数集，Usage 打印该子命令的一行用法。
@@ -17,6 +18,18 @@ func newFlagSet(name, usage string, stderr io.Writer) *flag.FlagSet {
 		set.PrintDefaults()
 	}
 	return set
+}
+
+// stringListFlag collects a repeatable string flag.
+type stringListFlag []string
+
+func (values *stringListFlag) String() string {
+	return strings.Join(*values, " ")
+}
+
+func (values *stringListFlag) Set(value string) error {
+	*values = append(*values, value)
+	return nil
 }
 
 // parseFlagsWithPositional 允许位置参数写在选项之前。

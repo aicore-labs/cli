@@ -14,17 +14,22 @@ import (
 	"strings"
 )
 
-// createVitePackage tracks the latest create-vite release. extensionizeUI
-// validates the generated layout, so a template change degrades to a clear
-// error or the stock create-vite page instead of a broken package.
+// createVitePackage tracks the latest create-vite release. A preflight checks
+// the flags aiext relies on, and extensionizeUI validates the generated layout,
+// so a template change degrades to a clear error or the stock page instead of a
+// broken package.
 const createVitePackage = "create-vite@latest"
 
-// Test seams: tests replace the scaffolder, the template picker and the
-// terminal probe.
+// Test seams: tests replace the scaffolder, the template picker, the terminal
+// probe, the create-vite preflight and the post-create steps.
 var (
 	uiScaffoldFunc     = scaffoldCreateVite
 	uiTerminalFunc     = stdinIsTerminal
 	selectTemplateFunc = promptTemplateSelection
+	uiPreflightFunc    = preflightCreateVite
+	uiPostCreateFunc   = promptPostCreate
+	uiInstallFunc      = runNPMInstall
+	uiStartFunc        = runNPMRunDev
 )
 
 // stdinIsTerminal reports whether both stdin and stdout are attached to a terminal.
@@ -67,45 +72,236 @@ func promptTemplateSelection(out io.Writer, names []string) (string, error) {
 	}
 }
 
-// scaffoldCreateVite runs create-vite inside target.
+// scaffoldOptions is the create-vite invocation aiext needs.
 //
-// When template is set the scaffold runs in a staging directory with a valid
-// package name, so create-vite never falls back to an interactive prompt; the
-// files are then moved up and package.json.name is rewritten for the target.
-func scaffoldCreateVite(target, template string) error {
+// An empty template keeps create-vite's full interactive flow; a non-empty
+// template turns every prompt off so scripts can pass the template explicitly.
+type scaffoldOptions struct {
+	template string
+	uiArgs   []string
+}
+
+// managedUIFlags are create-vite flags aiext controls itself.
+var managedUIFlags = map[string]string{
+	"--template":       "use --ui <template> instead",
+	"-t":               "use --ui <template> instead",
+	"--immediate":      "use --start instead",
+	"-i":               "use --start instead",
+	"--no-immediate":   "aiext always disables create-vite's install/start step",
+	"--interactive":    "aiext chooses interactive mode from --ui and the terminal",
+	"--no-interactive": "aiext chooses interactive mode from --ui and the terminal",
+	"--overwrite":      "create requires an empty target directory",
+	"--help":           "use aiext create -h",
+	"-h":               "use aiext create -h",
+	"--":               "positional arguments are not forwarded",
+}
+
+// createViteArgs builds the npx argument list for one scaffold run.
+//
+// --no-immediate is always set: create-vite must stop after writing files so
+// aiext can add the SDK, patch the build and only then offer install/start.
+// --no-interactive is only set when aiext already chose the template; the
+// interactive path keeps every create-vite prompt (framework, variant, custom
+// starters, linter, DevTools) intact.
+func createViteArgs(options scaffoldOptions) ([]string, error) {
+	args := []string{"--yes", createVitePackage, ".", "--no-immediate"}
+	if options.template != "" {
+		args = append(args, "--no-interactive", "--template", options.template)
+	}
+	for _, arg := range options.uiArgs {
+		if err := validateUIArg(arg); err != nil {
+			return nil, err
+		}
+		args = append(args, arg)
+	}
+	return args, nil
+}
+
+// validateUIArgs rejects extra create-vite flags that aiext must control.
+func validateUIArgs(args []string) error {
+	for _, arg := range args {
+		if err := validateUIArg(arg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateUIArg(arg string) error {
+	if arg == "" {
+		return errors.New("--ui-arg must not be empty")
+	}
+	if !strings.HasPrefix(arg, "-") {
+		return fmt.Errorf("--ui-arg %q must be a create-vite flag, not a value or path", arg)
+	}
+	name := arg
+	if index := strings.IndexByte(name, '='); index >= 0 {
+		name = name[:index]
+	}
+	if reason, ok := managedUIFlags[name]; ok {
+		return fmt.Errorf("--ui-arg %q is managed by aiext: %s", name, reason)
+	}
+	for _, short := range []string{"-t", "-i", "-h"} {
+		if name != short && strings.HasPrefix(name, short) {
+			return fmt.Errorf("--ui-arg %q is managed by aiext: use the long form", name)
+		}
+	}
+	return nil
+}
+
+// checkCreateViteHelp verifies the flags aiext relies on are still documented.
+func checkCreateViteHelp(help string) error {
+	for _, flag := range []string{"--template", "--no-interactive", "--no-immediate"} {
+		if !strings.Contains(help, flag) {
+			return fmt.Errorf("create-vite@latest no longer supports %s; update aiext before running create", flag)
+		}
+	}
+	return nil
+}
+
+// preflightCreateVite fails before scaffolding when create-vite's CLI drifted.
+func preflightCreateVite() error {
 	npx, err := exec.LookPath("npx")
 	if err != nil {
 		return errors.New("npx was not found: aiext create runs create-vite@latest, which needs Node.js and npm on PATH")
 	}
-	directory := target
-	staging := ""
-	if template != "" {
-		staging = filepath.Join(target, "aiext-scaffold")
-		if err := os.MkdirAll(staging, 0o755); err != nil {
-			return fmt.Errorf("create scaffold staging directory: %w", err)
+	command := exec.Command(npx, "--yes", createVitePackage, "--help")
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = strings.TrimSpace(stdout.String())
 		}
-		defer func() { _ = os.RemoveAll(staging) }()
-		directory = staging
+		return fmt.Errorf("create-vite preflight failed: %w: %s", err, message)
 	}
-	args := []string{"--yes", createVitePackage, "."}
-	if template != "" {
-		args = append(args, "--template", template)
+	return checkCreateViteHelp(stdout.String())
+}
+
+// scaffoldCreateVite runs create-vite in a staging directory, then moves the
+// files up and rewrites package.json.name for the target.
+//
+// Staging keeps a failed or cancelled scaffold from leaving a half project in
+// the target.
+func scaffoldCreateVite(target string, options scaffoldOptions) error {
+	npx, err := exec.LookPath("npx")
+	if err != nil {
+		return errors.New("npx was not found: aiext create runs create-vite@latest, which needs Node.js and npm on PATH")
 	}
+	args, err := createViteArgs(options)
+	if err != nil {
+		return err
+	}
+	if err := uiPreflightFunc(); err != nil {
+		return err
+	}
+	staging := filepath.Join(target, "aiext-scaffold")
+	if err := os.RemoveAll(staging); err != nil {
+		return fmt.Errorf("clear scaffold staging directory: %w", err)
+	}
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return fmt.Errorf("create scaffold staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+
 	command := exec.Command(npx, args...)
-	command.Dir = directory
+	command.Dir = staging
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("create-vite failed: %w", err)
 	}
-	if staging == "" {
-		return nil
-	}
 	if err := moveDirectoryEntries(staging, target); err != nil {
 		return err
 	}
 	return rewritePackageName(target)
+}
+
+// postCreateAction is the optional work aiext runs after the extension is
+// generated: installing dependencies and/or starting the UI dev server.
+type postCreateAction int
+
+const (
+	postCreateNone postCreateAction = iota
+	postCreateInstall
+	postCreateStart
+)
+
+// promptPostCreate asks how to finish the generated project. EOF defaults to
+// doing nothing so a piped stdin can never block create.
+func promptPostCreate(out io.Writer) (postCreateAction, error) {
+	fmt.Fprintln(out, "after creating the extension:")
+	fmt.Fprintln(out, "  1) do nothing")
+	fmt.Fprintln(out, "  2) npm install")
+	fmt.Fprintln(out, "  3) npm install && npm run dev")
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		fmt.Fprint(out, "choice [1-3]: ")
+		line, err := reader.ReadString('\n')
+		if err != nil && line == "" {
+			if errors.Is(err, io.EOF) {
+				return postCreateNone, nil
+			}
+			return postCreateNone, fmt.Errorf("read post-create choice: %w", err)
+		}
+		switch strings.TrimSpace(line) {
+		case "", "1":
+			return postCreateNone, nil
+		case "2":
+			return postCreateInstall, nil
+		case "3":
+			return postCreateStart, nil
+		}
+		fmt.Fprintf(out, "invalid selection %q, try again\n", strings.TrimSpace(line))
+	}
+}
+
+// runPostCreate installs dependencies and optionally starts the dev server.
+func runPostCreate(target string, action postCreateAction) error {
+	if action == postCreateNone {
+		return nil
+	}
+	if err := uiInstallFunc(target); err != nil {
+		return err
+	}
+	if action == postCreateStart {
+		return uiStartFunc(target)
+	}
+	return nil
+}
+
+func runNPMInstall(target string) error {
+	npm, err := exec.LookPath("npm")
+	if err != nil {
+		return errors.New("npm was not found: install dependencies needs Node.js and npm on PATH")
+	}
+	command := exec.Command(npm, "install")
+	command.Dir = target
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("npm install failed: %w", err)
+	}
+	return nil
+}
+
+func runNPMRunDev(target string) error {
+	npm, err := exec.LookPath("npm")
+	if err != nil {
+		return errors.New("npm was not found: starting the dev server needs Node.js and npm on PATH")
+	}
+	command := exec.Command(npm, "run", "dev")
+	command.Dir = target
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("npm run dev failed: %w", err)
+	}
+	return nil
 }
 
 func moveDirectoryEntries(source, target string) error {

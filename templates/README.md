@@ -44,12 +44,20 @@ All templates use the three placeholders in `manifest.json`.
 - Interactive mode requires a real terminal: it prompts for the template, then
   hands the terminal to create-vite for the framework/variant prompt.
 - Non-interactive mode requires both `--template` and `--ui`; create-vite runs
-  with `--template` in a staging directory so it never prompts, and
+  with `--no-interactive --template` so it never prompts, and
   `package.json.name` is rewritten for the target.
 - `create-vite@latest` is used; `npx` and a Node.js version satisfying its
-  `engines` are required. If a new create-vite major changes the layout,
-  extensionize fails on a non-Vite build or leaves the stock page in place
-  instead of writing a broken package.
+  `engines` are required. A preflight verifies `--no-interactive` and
+  `--no-immediate` are still documented. If a new create-vite major changes the
+  layout, extensionize fails on a non-Vite build or leaves the stock page in
+  place instead of writing a broken package.
+- Scaffolding always runs in `<dir>/aiext-scaffold` and is moved into the target
+  after success. create-vite never installs or starts a dev server during this
+  phase (`--no-immediate`); aiext offers `npm install` / `npm run dev` after
+  patching, or accepts `--install` / `--start`.
+- Extra create-vite boolean flags can be forwarded with repeated `--ui-arg`,
+  for example `--ui-arg=--eslint --ui-arg=--devtools`. Flags aiext manages
+  (`--template`, `--immediate`, `--interactive`, `--overwrite`) are rejected.
 - After scaffolding, aiext patches the Vite project into a packable extension:
   `@aicore-labs/ui-sdk` dependency, `base: './'` + `outDir: ui` build flags,
   `src/extension.ts|js` wrapper, `.extensionignore` entries and a generated

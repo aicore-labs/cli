@@ -16,6 +16,7 @@ import (
 type scaffoldCall struct {
 	target   string
 	template string
+	uiArgs   []string
 }
 
 // stubUIScaffold replaces create-vite with a fixture tree and records the call.
@@ -23,8 +24,12 @@ func stubUIScaffold(t *testing.T, files map[string]string) *[]scaffoldCall {
 	t.Helper()
 	calls := &[]scaffoldCall{}
 	previous := uiScaffoldFunc
-	uiScaffoldFunc = func(target, template string) error {
-		*calls = append(*calls, scaffoldCall{target: target, template: template})
+	uiScaffoldFunc = func(target string, options scaffoldOptions) error {
+		*calls = append(*calls, scaffoldCall{
+			target:   target,
+			template: options.template,
+			uiArgs:   append([]string(nil), options.uiArgs...),
+		})
 		return writeTree(target, files)
 	}
 	t.Cleanup(func() { uiScaffoldFunc = previous })
@@ -35,7 +40,38 @@ func stubInteractiveTerminal(t *testing.T, interactive bool) {
 	t.Helper()
 	previous := uiTerminalFunc
 	uiTerminalFunc = func() bool { return interactive }
-	t.Cleanup(func() { uiTerminalFunc = previous })
+	previousPrompt := uiPostCreateFunc
+	uiPostCreateFunc = func(io.Writer) (postCreateAction, error) { return postCreateNone, nil }
+	t.Cleanup(func() {
+		uiTerminalFunc = previous
+		uiPostCreateFunc = previousPrompt
+	})
+}
+
+func stubPostCreate(t *testing.T, action postCreateAction) {
+	t.Helper()
+	previous := uiPostCreateFunc
+	uiPostCreateFunc = func(io.Writer) (postCreateAction, error) { return action, nil }
+	t.Cleanup(func() { uiPostCreateFunc = previous })
+}
+
+// stubPostCreateRunners records npm install/start calls instead of running npm.
+func stubPostCreateRunners(t *testing.T, calls *[]string) {
+	t.Helper()
+	previousInstall := uiInstallFunc
+	previousStart := uiStartFunc
+	uiInstallFunc = func(target string) error {
+		*calls = append(*calls, "install:"+target)
+		return nil
+	}
+	uiStartFunc = func(target string) error {
+		*calls = append(*calls, "start:"+target)
+		return nil
+	}
+	t.Cleanup(func() {
+		uiInstallFunc = previousInstall
+		uiStartFunc = previousStart
+	})
 }
 
 // stubTemplateSelection returns the chosen template and records the offered names.
@@ -564,4 +600,217 @@ func TestCreateStopsWhenTemplatePromptFails(t *testing.T) {
 		t.Fatalf("create-vite ran after the template prompt failed")
 	}
 	assertFileMissing(t, target)
+}
+
+func TestCreateViteArgsKeepInteractivePrompts(t *testing.T) {
+	args, err := createViteArgs(scaffoldOptions{})
+	if err != nil {
+		t.Fatalf("createViteArgs: %v", err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{createVitePackage, ".", "--no-immediate"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("interactive args %q missing %q", joined, want)
+		}
+	}
+	for _, unwanted := range []string{"--no-interactive", "--template"} {
+		if strings.Contains(joined, unwanted) {
+			t.Fatalf("interactive args %q must not contain %q", joined, unwanted)
+		}
+	}
+}
+
+func TestCreateViteArgsDisablePromptsWithTemplate(t *testing.T) {
+	args, err := createViteArgs(scaffoldOptions{
+		template: "react-ts",
+		uiArgs:   []string{"--eslint", "--devtools"},
+	})
+	if err != nil {
+		t.Fatalf("createViteArgs: %v", err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"--no-interactive", "--no-immediate", "--template react-ts", "--eslint", "--devtools"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("non-interactive args %q missing %q", joined, want)
+		}
+	}
+}
+
+func TestValidateUIArg(t *testing.T) {
+	for _, arg := range []string{
+		"", "react-ts", "--template=vue", "-t", "--immediate", "-i", "--no-immediate",
+		"--interactive", "--no-interactive", "--overwrite", "--help", "-h", "--",
+	} {
+		if err := validateUIArg(arg); err == nil {
+			t.Fatalf("validateUIArg(%q) succeeded, want error", arg)
+		}
+	}
+	for _, arg := range []string{"--eslint", "--no-eslint", "--devtools", "--no-devtools"} {
+		if err := validateUIArg(arg); err != nil {
+			t.Fatalf("validateUIArg(%q): %v", arg, err)
+		}
+	}
+}
+
+func TestCheckCreateViteHelpRequiresManagedFlags(t *testing.T) {
+	if err := checkCreateViteHelp("--template x --interactive --no-interactive --immediate --no-immediate"); err != nil {
+		t.Fatalf("checkCreateViteHelp: %v", err)
+	}
+	if err := checkCreateViteHelp("--template x"); err == nil {
+		t.Fatal("checkCreateViteHelp accepted help without the managed flags")
+	}
+}
+
+func TestCreateForwardsUIArgs(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	calls := stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "ui-server", "--ui", "react-ts",
+		"--ui-arg=--eslint", "--ui-arg=--devtools",
+		"--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("scaffold calls = %d, want 1", len(*calls))
+	}
+	if got := strings.Join((*calls)[0].uiArgs, " "); got != "--eslint --devtools" {
+		t.Fatalf("forwarded ui args = %q", got)
+	}
+}
+
+func TestCreateRejectsManagedUIArg(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "app")
+	code, _, stderr := runCLI("create", target,
+		"--template", "ui-server", "--ui", "react-ts", "--ui-arg=--immediate")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "managed by aiext") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+	assertFileMissing(t, target)
+}
+
+func TestCreateInstallFlagRunsNPMInstall(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, stdout, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "ui-server", "--ui", "react-ts",
+		"--install", "--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if got := strings.Join(calls, ","); got != "install:"+target {
+		t.Fatalf("post-create calls = %q", got)
+	}
+	if strings.Contains(stdout, "npm install") {
+		t.Fatalf("next steps should not repeat npm install after --install: %q", stdout)
+	}
+}
+
+func TestCreateStartFlagInstallsAndStarts(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "ui-server", "--ui", "react-ts",
+		"--start", "--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if got := strings.Join(calls, ","); got != "install:"+target+",start:"+target {
+		t.Fatalf("post-create calls = %q", got)
+	}
+}
+
+func TestPromptPostCreate(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		input string
+		want  postCreateAction
+	}{
+		{name: "eof", input: "", want: postCreateNone},
+		{name: "default", input: "\n", want: postCreateNone},
+		{name: "install", input: "2\n", want: postCreateInstall},
+		{name: "start", input: "3\n", want: postCreateStart},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			read, write, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("pipe: %v", err)
+			}
+			if _, err := write.WriteString(testCase.input); err != nil {
+				t.Fatalf("write stdin: %v", err)
+			}
+			_ = write.Close()
+			previous := os.Stdin
+			os.Stdin = read
+			defer func() {
+				os.Stdin = previous
+				_ = read.Close()
+			}()
+
+			got, err := promptPostCreate(io.Discard)
+			if err != nil {
+				t.Fatalf("promptPostCreate: %v", err)
+			}
+			if got != testCase.want {
+				t.Fatalf("action = %d, want %d", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestCreatePostCreateFailureKeepsProject(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	previous := uiInstallFunc
+	uiInstallFunc = func(string) error { return errors.New("npm failed") }
+	t.Cleanup(func() { uiInstallFunc = previous })
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "ui-server", "--ui", "react-ts",
+		"--install", "--sdk", "local", "--sdk-root", root)
+	if code != ExitFailure {
+		t.Fatalf("exit=%d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, "npm failed") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+	assertFileExists(t, filepath.Join(target, "manifest.json"))
+}
+
+func TestCreatePostCreatePromptCanStart(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubPostCreate(t, postCreateStart)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if got := strings.Join(calls, ","); got != "install:"+target+",start:"+target {
+		t.Fatalf("post-create calls = %q", got)
+	}
 }

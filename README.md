@@ -72,7 +72,7 @@ aiext --version
 
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
-| `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--sdk auto\|local\|registry`、`--sdk-root` |
+| `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--ui-arg`、`--install`、`--start`、`--sdk auto\|local\|registry`、`--sdk-root` |
 | `dev [dir]` | 开发调试：默认常驻进程并监听源码；`--once` 执行一次调用；`--list` 只列方法 | `--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--data-dir` |
 | `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
 | `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
@@ -157,6 +157,15 @@ aiext create my-ext --template node --ui react-ts \
 - `--ui` 透传给 create-vite 的 `--template`（如 `react-ts`、`vue-ts`）。非交互
   路径会先在临时目录完成脚手架，再移动文件并改写 `package.json.name`，避免
   create-vite 因目录名不合法而弹出提示。
+- `--ui-arg` 透传 create-vite 的额外 boolean 参数（可重复），例如
+  `--ui-arg=--eslint --ui-arg=--devtools`。`--template`、`--immediate`、
+  `--interactive`、`--overwrite` 由 aiext 管理，不能透传。
+- 交互模式保留 create-vite 的完整选择（framework/variant、custom starter、
+  linter、DevTools）；scaffold 阶段始终不安装依赖、不启动 dev server。
+  生成完成后再选择 `npm install` / `npm install && npm run dev`，或用
+  `--install` / `--start` 直接指定。
+- 脚手架始终在 `<dir>/aiext-scaffold` 中执行，成功后移动到目标目录；失败或
+  取消不会留下半成品。
 - `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
   依赖，否则使用 registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制
   已发布版本；`--sdk-root` 可显式指定检出根目录。
@@ -183,6 +192,9 @@ aiext create my-ext --template node --ui react-ts \
 
 - `manifest.json` 不随框架变化：`bundled` + `load: server` + `entry: ui/index.html`
   （`remote-ui` 除外）。
+- create-vite 交互列表里的 custom starter（Nuxt、React Router、SvelteKit 等）
+  仍然可选，但 aiext 只打包标准 Vite 工程；非 Vite 产物会在 extensionize
+  阶段明确报错。
 - `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url` 的 HTTPS
   origin，zip 里只打 `manifest.json`。
 - 顺序：先 `npm install && npm run build`，再 `aiext check` / `aiext pack`；
@@ -197,8 +209,9 @@ aiext create my-ext --template node --ui react-ts \
 - 需要带类型的 UI 客户端时执行
   `aiext types --lang ts --out src/extension-types.ts`。
 
-`create` 的退出码：非交互终端缺少 `--template`/`--ui`、非法 `--template`/`--sdk` 为
-`2`；id 非法、目标目录非空、SDK 缺失、create-vite 失败或产物不是 Vite 工程为 `1`。
+`create` 的退出码：非交互终端缺少 `--template`/`--ui`、非法
+`--template`/`--sdk`/`--ui-arg` 为 `2`；id 非法、目标目录非空、SDK 缺失、
+create-vite 失败或产物不是 Vite 工程为 `1`。
 
 ## dev
 
