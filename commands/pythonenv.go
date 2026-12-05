@@ -177,7 +177,7 @@ func ensurePythonVenv(ctx context.Context, options pythonEnvOptions) error {
 		switch options.sdkSource {
 		case sdkSourceRegistry:
 			fmt.Fprintln(stderr, "warning: requirements.txt does not declare aicore-py-sdk;")
-			fmt.Fprintln(stderr, "         pip install aicore-py-sdk or re-run create with --sdk local.")
+			fmt.Fprintln(stderr, "         pip install aicore-py-sdk or re-run create with --sdk github.")
 		case sdkSourceGitHub:
 			fmt.Fprintln(stderr, "warning: requirements.txt does not declare aicore-py-sdk;")
 			fmt.Fprintln(stderr, "         add the GitHub Release wheel or re-run create with --sdk github.")

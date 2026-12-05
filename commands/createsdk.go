@@ -51,8 +51,8 @@ var errInvalidSDKSource = errors.New("invalid sdk source")
 
 // resolveCreateSDKSource 按 flag > 环境变量 > .aiext.json 解析 SDK 来源。
 //
-// auto 会先看显式配置的 root，再向上查找 sdks/；都找不到时，python 回退到
-// GitHub Release wheel，其它模板回退到 registry。
+// auto 对 python 默认使用 GitHub Release wheel；显式配置 root 或 --sdk local
+// 时才使用本地检出。其它模板先从 sdks/ 找本地检出，找不到再回退 registry。
 func resolveCreateSDKSource(target, template, flagSource, flagRoot string) (string, string, error) {
 	parsed, _, err := loadConfig(configDirForTarget(target))
 	if err != nil {
@@ -87,11 +87,11 @@ func resolveCreateSDKSource(target, template, flagSource, flagRoot string) (stri
 			}
 			return sdkSourceLocal, layout.root, nil
 		}
+		if template == "python" {
+			return sdkSourceGitHub, "", nil
+		}
 		layout, err := resolveSDKLayout("")
 		if err != nil {
-			if template == "python" {
-				return sdkSourceGitHub, "", nil
-			}
 			return sdkSourceRegistry, "", nil
 		}
 		return sdkSourceLocal, layout.root, nil
@@ -173,7 +173,7 @@ func warnUnpublishedRegistryPackages(template string, stderr io.Writer) {
 		fmt.Fprintln(stderr, "         npm install will fail until it is, or re-run create with --sdk local.")
 	case "python":
 		fmt.Fprintln(stderr, "warning: aicore-py-sdk is not published on PyPI yet;")
-		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk local.")
+		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk github.")
 	}
 }
 

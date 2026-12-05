@@ -569,6 +569,52 @@ func TestCreatePythonGitHubWritesWheelURL(t *testing.T) {
 	assertFileContains(t, filepath.Join(target, "process", "SDK_GITHUB.md"), pythonSDKWheelURL)
 }
 
+func TestCreatePythonAutoUsesGitHubEvenWithLocalCheckout(t *testing.T) {
+	sdkRoot := fakeSDKRoot(t)
+	cwd := filepath.Dir(sdkRoot)
+	if err := os.Rename(sdkRoot, filepath.Join(cwd, "sdks")); err != nil {
+		t.Fatalf("move sdk checkout: %v", err)
+	}
+	t.Chdir(cwd)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "python")
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--ui", "react-ts", "--install")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if !strings.Contains(stderr, "sdk source: github") {
+		t.Fatalf("python auto should report github: %q", stderr)
+	}
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "aicore-py-sdk @ "+pythonSDKWheelURL)
+	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "github"`)
+	assertFileMissing(t, filepath.Join(target, "process", "SDK_LOCAL.md"))
+}
+
+func TestCreatePythonAutoWithSDKRootUsesLocal(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "python")
+	stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--ui", "react-ts", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if !strings.Contains(stderr, "sdk source: local") {
+		t.Fatalf("explicit sdk root should use local: %q", stderr)
+	}
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "local SDK checkout")
+	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "local"`)
+}
+
 func TestCreateRejectsGitHubForNonPython(t *testing.T) {
 	stubInteractiveTerminal(t, false)
 	target := filepath.Join(t.TempDir(), "app")

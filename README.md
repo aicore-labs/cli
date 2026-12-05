@@ -72,7 +72,7 @@ aiext --version
 
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
-| `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--ui-arg`、`--install`、`--start`、`--sdk auto\|local\|registry`、`--sdk-root` |
+| `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--ui-arg`、`--install`、`--start`、`--sdk auto\|local\|registry\|github`、`--sdk-root` |
 | `dev [dir]` | 开发入口：默认构建进程、启动 UI dev server 并写入 `ui.devUrl`；`--bridge` 常驻进程调试；`--once` 执行一次调用；`--list` 只列方法 | `--bridge`、`--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--no-build`、`--data-dir` |
 | `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
 | `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
@@ -171,14 +171,14 @@ aiext create my-ext --template node --ui react-ts \
   `runtime.constraint`。
 - 脚手架始终在 `<dir>/aiext-scaffold` 中执行，成功后移动到目标目录；失败或
   取消不会留下半成品。
-- `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
-  依赖；找不到时，python 模板回退到 GitHub Release wheel，其它模板回退到
+- `--sdk` 默认 `auto`：python 模板默认使用 GitHub Release wheel；其它模板从
+  当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地依赖，找不到回退到
   registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制 PyPI，
-  `--sdk github` 强制 python 模板使用 GitHub Release wheel；`--sdk-root` 可显式
-  指定检出根目录。
+  `--sdk github` 强制 python 模板使用 GitHub Release wheel；`--sdk-root`（或
+  `sdk.root`）显式指定检出根目录，指定后使用本地依赖。
 - `--sdk github` 只支持 python 模板：`requirements.txt` 写入
   `aicore-py-sdk @ https://github.com/.../aicore_py_sdk-0.1.1-...whl`，并生成
-  `process/SDK_GITHUB.md`。这适合 PyPI 尚未发布时使用。
+  `process/SDK_GITHUB.md`。这是 python 模板的默认来源，适合 PyPI 尚未发布时使用。
 - `--sdk registry` 时，`node` 的 `@aicore-labs/node-sdk` 与 `python` 的 `aicore-py-sdk`
   尚未发布，会给出警告。
 - `--sdk local` 时：`@aicore-labs/ui-sdk` 改为 `file:<abs>/ui-sdk`；`node` 同时
@@ -186,6 +186,9 @@ aiext create my-ext --template node --ui react-ts \
   `process/SDK_LOCAL.md`，并把解析后的来源写进项目 `.aiext.json`，供后续
   `aiext dev` 重建 `.venv`。`.aiext.json` 含本机 SDK 路径，已加入生成的
   `.gitignore`。
+- 已生成的 python 项目改用本地 SDK：把 `.aiext.json` 的 `sdk.source` 改为
+  `local`，或用 `AIEXT_SDK_SOURCE=local`（配合 `AIEXT_SDK_ROOT` 或 `sdks/`
+  检测）运行 `aiext dev`；来源变化后会自动重装 `.venv` 里的 `aicore-py-sdk`。
 - 生成后用 `manifest.Parse`（宿主同一套规则）校验清单。目标目录必须不存在或为
   空；本次创建的目录在失败时会被删除，不留半成品。
 - extensionize 补丁：

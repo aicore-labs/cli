@@ -48,7 +48,7 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	set.Var(&uiArgs, "ui-arg", "extra create-vite boolean flag (repeatable), e.g. --ui-arg=--eslint")
 	install := set.Bool("install", false, "install UI and runtime dependencies after the extension is generated")
 	start := set.Bool("start", false, "install dependencies and start development after the extension is generated")
-	sdkSource := set.String("sdk", "", "auto (local checkout, then GitHub for python), local, registry or github")
+	sdkSource := set.String("sdk", "", "auto (python uses GitHub; other templates use local checkouts or registry), local, registry or github")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
 	pythonFlag := set.String("python", "", "base Python interpreter for the python template's .venv (default: python or py)")
 
