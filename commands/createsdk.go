@@ -15,11 +15,16 @@ const (
 	sdkSourceAuto     = "auto"
 	sdkSourceLocal    = "local"
 	sdkSourceRegistry = "registry"
+	sdkSourceGitHub   = "github"
 
 	uiPackage      = "@aicore-labs/ui-sdk"
 	processPackage = "@aicore-labs/node-sdk"
 
 	goSDKModule = "github.com/aicore-labs/go-sdk"
+
+	// pythonSDKWheelURL 是 PyPI 发布前 Python 模板使用的 GitHub Release wheel。
+	pythonSDKWheelURL    = "https://github.com/aicore-labs/py-sdk/releases/download/v0.1.1/aicore_py_sdk-0.1.1-py3-none-any.whl"
+	pythonSDKRequirement = "aicore-py-sdk>=0.1.1"
 )
 
 // sdkLayout 是一个检出里的 SDK 目录集合。
@@ -46,8 +51,9 @@ var errInvalidSDKSource = errors.New("invalid sdk source")
 
 // resolveCreateSDKSource 按 flag > 环境变量 > .aiext.json 解析 SDK 来源。
 //
-// auto 会先看显式配置的 root，再向上查找 sdks/；都找不到时回退到 registry。
-func resolveCreateSDKSource(target, flagSource, flagRoot string) (string, string, error) {
+// auto 会先看显式配置的 root，再向上查找 sdks/；都找不到时，python 回退到
+// GitHub Release wheel，其它模板回退到 registry。
+func resolveCreateSDKSource(target, template, flagSource, flagRoot string) (string, string, error) {
 	parsed, _, err := loadConfig(configDirForTarget(target))
 	if err != nil {
 		return "", "", err
@@ -62,6 +68,11 @@ func resolveCreateSDKSource(target, flagSource, flagRoot string) (string, string
 	switch source {
 	case sdkSourceRegistry:
 		return sdkSourceRegistry, "", nil
+	case sdkSourceGitHub:
+		if template != "python" {
+			return "", "", fmt.Errorf("%w: --sdk github is only supported by the python template", errInvalidSDKSource)
+		}
+		return sdkSourceGitHub, "", nil
 	case sdkSourceLocal:
 		layout, err := resolveSDKLayout(root)
 		if err != nil {
@@ -78,6 +89,9 @@ func resolveCreateSDKSource(target, flagSource, flagRoot string) (string, string
 		}
 		layout, err := resolveSDKLayout("")
 		if err != nil {
+			if template == "python" {
+				return sdkSourceGitHub, "", nil
+			}
 			return sdkSourceRegistry, "", nil
 		}
 		return sdkSourceLocal, layout.root, nil
@@ -89,6 +103,9 @@ func applySDKSource(target string, options createOptions, stderr io.Writer) erro
 	if options.sdkSource == sdkSourceRegistry {
 		warnUnpublishedRegistryPackages(options.template, stderr)
 		return nil
+	}
+	if options.sdkSource == sdkSourceGitHub {
+		return writePythonSDKGitHubNote(target)
 	}
 
 	layout, err := resolveSDKLayout(options.sdkRoot)
@@ -255,6 +272,22 @@ func writePythonSDKNote(layout sdkLayout, target string) error {
 		"`aiext dev` creates `.venv` and installs this checkout automatically.\n\n" +
 		"Without installing, add `" + pythonDir + "` to `PYTHONPATH` so `import aicore_py_sdk` resolves.\n"
 	destination := filepath.Join(target, "process", "SDK_LOCAL.md")
+	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(destination), err)
+	}
+	if err := os.WriteFile(destination, []byte(content), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", destination, err)
+	}
+	return nil
+}
+
+// writePythonSDKGitHubNote 记录 GitHub Release wheel 依赖。
+func writePythonSDKGitHubNote(target string) error {
+	content := "# GitHub SDK install\n\n" +
+		"This project uses the `aicore-py-sdk` GitHub Release wheel:\n\n" +
+		"```text\n" + pythonSDKWheelURL + "\n```\n\n" +
+		"`aiext dev` installs it into `.venv` from `requirements.txt`.\n"
+	destination := filepath.Join(target, "process", "SDK_GITHUB.md")
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(destination), err)
 	}

@@ -18,4 +18,5 @@ __pycache__/
 .venv/
 venv/
 process/SDK_LOCAL.md
+process/SDK_GITHUB.md
 /README.md

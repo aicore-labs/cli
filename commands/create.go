@@ -16,7 +16,7 @@ import (
 
 const usageCreate = "usage: aiext create [<dir>] [--id <id>] [--name <name>] [--version 0.1.0] " +
 	"[--template remote-ui|ui-server|node|python|go] [--ui <create-vite-template>] [--ui-arg <flag>] " +
-	"[--install] [--start] [--sdk auto|local|registry] [--sdk-root <path>] [--python <exe>]"
+	"[--install] [--start] [--sdk auto|local|registry|github] [--sdk-root <path>] [--python <exe>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
 var extensionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
@@ -48,7 +48,7 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	set.Var(&uiArgs, "ui-arg", "extra create-vite boolean flag (repeatable), e.g. --ui-arg=--eslint")
 	install := set.Bool("install", false, "install UI and runtime dependencies after the extension is generated")
 	start := set.Bool("start", false, "install dependencies and start development after the extension is generated")
-	sdkSource := set.String("sdk", "", "auto (detect local SDK checkouts), local or registry")
+	sdkSource := set.String("sdk", "", "auto (local checkout, then GitHub for python), local, registry or github")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
 	pythonFlag := set.String("python", "", "base Python interpreter for the python template's .venv (default: python or py)")
 
@@ -94,16 +94,19 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	source, root, err := resolveCreateSDKSource(target, *sdkSource, *sdkRoot)
+	source, root, err := resolveCreateSDKSource(target, templateName, *sdkSource, *sdkRoot)
 	if errors.Is(err, errInvalidSDKSource) {
 		return usageErrorf(set, stderr, "%v", err)
 	}
 	if err != nil {
 		return failf(stderr, "%v", err)
 	}
-	if source == sdkSourceRegistry {
+	switch source {
+	case sdkSourceRegistry:
 		fmt.Fprintln(stderr, "sdk source: registry (published packages)")
-	} else {
+	case sdkSourceGitHub:
+		fmt.Fprintln(stderr, "sdk source: github (release wheel)")
+	default:
 		fmt.Fprintf(stderr, "sdk source: local (%s)\n", root)
 	}
 
@@ -174,8 +177,11 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	}
 
 	pythonRequirement := "# aicore-py-sdk is installed from the local SDK checkout by aiext"
-	if options.sdkSource == sdkSourceRegistry {
-		pythonRequirement = "aicore-py-sdk>=0.1.0"
+	switch options.sdkSource {
+	case sdkSourceRegistry:
+		pythonRequirement = pythonSDKRequirement
+	case sdkSourceGitHub:
+		pythonRequirement = "aicore-py-sdk @ " + pythonSDKWheelURL
 	}
 	values := map[string]string{
 		"{{ID}}":                 options.id,

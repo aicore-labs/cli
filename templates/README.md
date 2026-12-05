@@ -76,8 +76,15 @@ All templates use the three placeholders in `manifest.json`.
 ### `--sdk auto` (default)
 
 Searches upward for a `sdks/` checkout containing the SDK packages. If found,
-dependencies point at the local checkout; otherwise they keep the published
-versions. `--sdk-root <path>` (or `sdk.root` in `.aiext.json`) pins the checkout.
+dependencies point at the local checkout; otherwise python falls back to the
+GitHub Release wheel and the other templates keep the published versions.
+`--sdk-root <path>` (or `sdk.root` in `.aiext.json`) pins the checkout.
+
+### `--sdk github`
+
+Python-only. Writes the `aicore-py-sdk` GitHub Release wheel into
+`requirements.txt` and generates `process/SDK_GITHUB.md`, so the project can be
+installed before the package is published on PyPI.
 
 ### `--sdk registry`
 

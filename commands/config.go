@@ -150,9 +150,9 @@ func normalizeSDKSource(value string) (string, error) {
 		return sdkSourceAuto, nil
 	}
 	switch source {
-	case sdkSourceAuto, sdkSourceLocal, sdkSourceRegistry:
+	case sdkSourceAuto, sdkSourceLocal, sdkSourceRegistry, sdkSourceGitHub:
 		return source, nil
 	default:
-		return "", fmt.Errorf("sdk source must be auto, local or registry, got %q", value)
+		return "", fmt.Errorf("sdk source must be auto, local, registry or github, got %q", value)
 	}
 }

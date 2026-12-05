@@ -544,8 +544,43 @@ func TestCreatePythonRegistryWritesSDKRequirement(t *testing.T) {
 	if !strings.Contains(stderr, "aicore-py-sdk is not published") {
 		t.Fatalf("missing registry warning: %q", stderr)
 	}
-	assertFileContains(t, filepath.Join(target, "requirements.txt"), "aicore-py-sdk>=0.1.0")
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "aicore-py-sdk>=0.1.1")
 	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "registry"`)
+}
+
+func TestCreatePythonGitHubWritesWheelURL(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "python", "--ui", "react-ts",
+		"--install", "--sdk", "github")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if strings.Contains(stderr, "not published") {
+		t.Fatalf("github source should not warn about PyPI: %q", stderr)
+	}
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "aicore-py-sdk @ "+pythonSDKWheelURL)
+	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "github"`)
+	assertFileContains(t, filepath.Join(target, "process", "SDK_GITHUB.md"), pythonSDKWheelURL)
+}
+
+func TestCreateRejectsGitHubForNonPython(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "ui-server", "--ui", "react-ts", "--sdk", "github")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitUsage, stderr)
+	}
+	if !strings.Contains(stderr, "only supported by the python template") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
 }
 
 func TestCreateGoRewritesReplace(t *testing.T) {

@@ -173,9 +173,15 @@ func ensurePythonVenv(ctx context.Context, options pythonEnvOptions) error {
 	if err != nil {
 		return err
 	}
-	if options.sdkSource == sdkSourceRegistry && requirementsDigest == "" {
-		fmt.Fprintln(stderr, "warning: requirements.txt does not declare aicore-py-sdk;")
-		fmt.Fprintln(stderr, "         pip install aicore-py-sdk or re-run create with --sdk local.")
+	if requirementsDigest == "" {
+		switch options.sdkSource {
+		case sdkSourceRegistry:
+			fmt.Fprintln(stderr, "warning: requirements.txt does not declare aicore-py-sdk;")
+			fmt.Fprintln(stderr, "         pip install aicore-py-sdk or re-run create with --sdk local.")
+		case sdkSourceGitHub:
+			fmt.Fprintln(stderr, "warning: requirements.txt does not declare aicore-py-sdk;")
+			fmt.Fprintln(stderr, "         add the GitHub Release wheel or re-run create with --sdk github.")
+		}
 	}
 
 	markerPath := filepath.Join(venvDir, pythonEnvMarkerName)
@@ -185,7 +191,8 @@ func ensurePythonVenv(ctx context.Context, options pythonEnvOptions) error {
 		SDKPath:      sdkPath,
 		Requirements: requirementsDigest,
 	}
-	if existing, ok := readPythonEnvMarker(markerPath); ok && existing == marker {
+	existing, hasMarker := readPythonEnvMarker(markerPath)
+	if hasMarker && existing == marker {
 		return nil
 	}
 
@@ -193,6 +200,14 @@ func ensurePythonVenv(ctx context.Context, options pythonEnvOptions) error {
 		"PYTHONNOUSERSITE=1",
 		"PIP_DISABLE_PIP_VERSION_CHECK=1",
 		"PIP_NO_INPUT=1",
+	}
+	if hasMarker && existing.SDKSource != options.sdkSource {
+		// local editable 与 GitHub/PyPI wheel 同名同版本时，pip 可能判定已满足；
+		// 切换来源前先卸载旧发行包，确保实际安装的是新来源。
+		args := []string{"-m", "pip", "uninstall", "--yes", "aicore-py-sdk"}
+		if err := pythonRunCommandFunc(ctx, interpreter, args, root, pipEnv, stderr); err != nil {
+			fmt.Fprintf(stderr, "python: remove previous SDK install failed: %v\n", err)
+		}
 	}
 	if sdkPath != "" {
 		args := []string{"-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-e", sdkPath}
@@ -346,7 +361,7 @@ func ensureDevPython(ctx context.Context, root string, item manifest.Manifest, o
 	if item.Process == nil || item.Runtime == nil || item.Runtime.Kind != manifest.RuntimePython || options.command != "" {
 		return nil
 	}
-	source, sdkRoot, err := resolveCreateSDKSource(root, "", "")
+	source, sdkRoot, err := resolveCreateSDKSource(root, "python", "", "")
 	if err != nil {
 		return err
 	}

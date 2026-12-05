@@ -187,6 +187,64 @@ func TestEnsurePythonVenvFallsBackToPth(t *testing.T) {
 	}
 }
 
+func TestEnsurePythonVenvSwitchesSource(t *testing.T) {
+	root := t.TempDir()
+	sdkRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(sdkRoot, "py-sdk"), 0o755); err != nil {
+		t.Fatalf("create sdk dir: %v", err)
+	}
+	requirementsPath := filepath.Join(root, pythonRequirements)
+	if err := os.WriteFile(requirementsPath, []byte("# no deps\n"), 0o644); err != nil {
+		t.Fatalf("write requirements: %v", err)
+	}
+
+	previousRun := pythonRunCommandFunc
+	previousOutput := pythonOutputCommandFunc
+	previousBase := pythonBaseFunc
+	t.Cleanup(func() {
+		pythonRunCommandFunc = previousRun
+		pythonOutputCommandFunc = previousOutput
+		pythonBaseFunc = previousBase
+	})
+	pythonBaseFunc = func(string) (string, error) { return "python-fake", nil }
+	var commands []string
+	pythonRunCommandFunc = func(_ context.Context, _ string, args []string, _ string, _ []string, _ io.Writer) error {
+		commands = append(commands, strings.Join(args, " "))
+		if len(args) >= 3 && args[0] == "-m" && args[1] == "venv" {
+			fakeVenvInterpreter(t, root)
+		}
+		return nil
+	}
+	pythonOutputCommandFunc = func(context.Context, string, []string, string) ([]byte, error) {
+		return []byte("3.12.1\n"), nil
+	}
+
+	if err := ensurePythonVenv(context.Background(), pythonEnvOptions{
+		root:      root,
+		sdkSource: sdkSourceLocal,
+		sdkRoot:   sdkRoot,
+	}); err != nil {
+		t.Fatalf("local ensure: %v", err)
+	}
+	if err := os.WriteFile(requirementsPath, []byte("aicore-py-sdk @ https://example.invalid/sdk.whl\n"), 0o644); err != nil {
+		t.Fatalf("rewrite requirements: %v", err)
+	}
+	commands = nil
+	if err := ensurePythonVenv(context.Background(), pythonEnvOptions{
+		root:      root,
+		sdkSource: sdkSourceGitHub,
+	}); err != nil {
+		t.Fatalf("github ensure: %v", err)
+	}
+	joined := strings.Join(commands, "\n")
+	if !strings.Contains(joined, "pip uninstall --yes aicore-py-sdk") {
+		t.Fatalf("source switch did not uninstall the old SDK:\n%s", joined)
+	}
+	if !strings.Contains(joined, "pip install --disable-pip-version-check --no-input -r") {
+		t.Fatalf("source switch did not install requirements:\n%s", joined)
+	}
+}
+
 func TestEnsurePythonVenvRejectsWrongVersion(t *testing.T) {
 	root := t.TempDir()
 	previousOutput := pythonOutputCommandFunc

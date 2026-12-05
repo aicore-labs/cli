@@ -172,8 +172,13 @@ aiext create my-ext --template node --ui react-ts \
 - 脚手架始终在 `<dir>/aiext-scaffold` 中执行，成功后移动到目标目录；失败或
   取消不会留下半成品。
 - `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
-  依赖，否则使用 registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制
-  已发布版本；`--sdk-root` 可显式指定检出根目录。
+  依赖；找不到时，python 模板回退到 GitHub Release wheel，其它模板回退到
+  registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制 PyPI，
+  `--sdk github` 强制 python 模板使用 GitHub Release wheel；`--sdk-root` 可显式
+  指定检出根目录。
+- `--sdk github` 只支持 python 模板：`requirements.txt` 写入
+  `aicore-py-sdk @ https://github.com/.../aicore_py_sdk-0.1.1-...whl`，并生成
+  `process/SDK_GITHUB.md`。这适合 PyPI 尚未发布时使用。
 - `--sdk registry` 时，`node` 的 `@aicore-labs/node-sdk` 与 `python` 的 `aicore-py-sdk`
   尚未发布，会给出警告。
 - `--sdk local` 时：`@aicore-labs/ui-sdk` 改为 `file:<abs>/ui-sdk`；`node` 同时
