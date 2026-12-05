@@ -77,6 +77,9 @@ func runPack(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return reportPackError(stdout, stderr, target, *jsonOut, err)
 	}
+	if item.Runtime != nil && item.Runtime.Kind == manifest.RuntimePython {
+		warnPythonRequirements(root, stderr)
+	}
 	parsed, _, err := loadConfig(root)
 	if err != nil {
 		return reportPackError(stdout, stderr, target, *jsonOut, err)

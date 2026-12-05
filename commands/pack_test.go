@@ -17,6 +17,9 @@ func TestPackRespectsIgnoreRules(t *testing.T) {
 	files["debug.log"] = "log"
 	files[".DS_Store"] = "junk"
 	files["node_modules/pkg/index.js"] = "dependency"
+	files[".venv/Scripts/python.exe"] = "python"
+	files["venv/lib/site.py"] = "python"
+	files["requirements.txt"] = "aicore-py-sdk>=0.1.0\n"
 	files["keep.js"] = "keep"
 	directory := writePackage(t, files)
 	out := filepath.Join(t.TempDir(), "ext.zip")
@@ -32,16 +35,35 @@ func TestPackRespectsIgnoreRules(t *testing.T) {
 	entries := zipEntries(t, out)
 	for _, name := range []string{
 		"secret.txt", "build/output.js", "notes.tmp", "debug.log",
-		".DS_Store", "node_modules/pkg/index.js", ".extensionignore",
+		".DS_Store", "node_modules/pkg/index.js", ".venv/Scripts/python.exe",
+		"venv/lib/site.py", ".extensionignore",
 	} {
 		if _, ok := entries[name]; ok {
 			t.Fatalf("entry %q should be excluded", name)
 		}
 	}
-	for _, name := range []string{"manifest.json", "ui/index.html", "keep.js"} {
+	for _, name := range []string{"manifest.json", "ui/index.html", "requirements.txt", "keep.js"} {
 		if _, ok := entries[name]; !ok {
 			t.Fatalf("entry %q is missing from %v", name, keysOf(entries))
 		}
+	}
+}
+
+func TestPackWarnsWhenPythonRequirementsLackSDK(t *testing.T) {
+	files := validPackageFiles()
+	files["manifest.json"] = workerManifest
+	files["index.html"] = "<p>worker</p>"
+	files["main.py"] = "print()\n"
+	files["requirements.txt"] = "aiohttp>=3\n"
+	directory := writePackage(t, files)
+	out := filepath.Join(t.TempDir(), "ext.zip")
+
+	code, _, stderr := runCLI("pack", directory, "-o", out, "--no-build")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stderr, "does not declare aicore-py-sdk") {
+		t.Fatalf("missing SDK warning: %q", stderr)
 	}
 }
 

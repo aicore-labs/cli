@@ -125,6 +125,29 @@ func applySDKSource(target string, options createOptions, stderr io.Writer) erro
 	}
 }
 
+// writePythonSDKConfig 记录 SDK 来源，供 dev 重建 .venv 时复用。
+func writePythonSDKConfig(target string, options createOptions) error {
+	if options.template != "python" {
+		return nil
+	}
+	document, _, err := loadConfig(configDirForTarget(target))
+	if err != nil {
+		return err
+	}
+	document.SDK.Source = options.sdkSource
+	document.SDK.Root = options.sdkRoot
+	encoded, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode %s: %w", configFileName, err)
+	}
+	encoded = append(encoded, '\n')
+	path := filepath.Join(target, configFileName)
+	if err := os.WriteFile(path, encoded, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
 // warnUnpublishedRegistryPackages 提醒尚未发布到 registry 的运行时包。
 func warnUnpublishedRegistryPackages(template string, stderr io.Writer) {
 	switch template {
@@ -132,7 +155,7 @@ func warnUnpublishedRegistryPackages(template string, stderr io.Writer) {
 		fmt.Fprintln(stderr, "warning: "+processPackage+" is not published yet;")
 		fmt.Fprintln(stderr, "         npm install will fail until it is, or re-run create with --sdk local.")
 	case "python":
-		fmt.Fprintln(stderr, "warning: py-sdk is not published on PyPI yet;")
+		fmt.Fprintln(stderr, "warning: aicore-py-sdk is not published on PyPI yet;")
 		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk local.")
 	}
 }
@@ -226,10 +249,11 @@ func rewriteJSONDependencies(path string, replacements map[string]string) error 
 func writePythonSDKNote(layout sdkLayout, target string) error {
 	pythonDir := filepath.ToSlash(layout.pythonDir())
 	content := "# Local SDK install\n\n" +
-		"This project was created with `--sdk local`, so `py_sdk`\n" +
+		"This project was created with `--sdk local`, so `aicore_py_sdk`\n" +
 		"comes from the checkout instead of a registry:\n\n" +
 		"```bash\npip install -e " + pythonDir + "\n```\n\n" +
-		"Without installing, add `" + pythonDir + "` to `PYTHONPATH` so `import py_sdk` resolves.\n"
+		"`aiext dev` creates `.venv` and installs this checkout automatically.\n\n" +
+		"Without installing, add `" + pythonDir + "` to `PYTHONPATH` so `import aicore_py_sdk` resolves.\n"
 	destination := filepath.Join(target, "process", "SDK_LOCAL.md")
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(destination), err)

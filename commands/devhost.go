@@ -38,6 +38,9 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stopSignals()
 
+	if err := ensureDevPython(ctx, root, item, options, stderr); err != nil {
+		return err
+	}
 	// Install UI dependencies first: the Node process build needs node_modules.
 	if err := ensureDevUI(root, item, stderr); err != nil {
 		if ctx.Err() != nil {

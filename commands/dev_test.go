@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aicore-labs/ext/manifest"
 )
 
 const pythonProcessManifest = `{
@@ -27,7 +29,7 @@ const pythonProcessManifest = `{
   "permissions": {"storage": "host"}
 }`
 
-const pythonProcessMain = `from py_sdk import serve
+const pythonProcessMain = `from aicore_py_sdk import serve
 
 
 @serve.handler("echo")
@@ -93,6 +95,31 @@ func TestDevEchoPrintsResult(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `"result"`) || !strings.Contains(stdout, `"value":"hi"`) {
 		t.Fatalf("stdout should contain the echo result: %q", stdout)
+	}
+}
+
+func TestResolveProcessCommandPrefersProjectVenv(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.py"), []byte("print()"), 0o644); err != nil {
+		t.Fatalf("write entry: %v", err)
+	}
+	interpreter := fakeVenvInterpreter(t, root)
+	item := manifest.Manifest{
+		Runtime: &manifest.Runtime{Kind: manifest.RuntimePython, Constraint: ">=3.10"},
+		Process: &manifest.Process{Entry: "main.py"},
+	}
+
+	spec, err := resolveProcessCommand(item, root, "")
+	if err != nil {
+		t.Fatalf("resolveProcessCommand: %v", err)
+	}
+	if spec.path != interpreter {
+		t.Fatalf("path = %q, want %q", spec.path, interpreter)
+	}
+
+	environment := strings.Join(processEnvironment(item, root, t.TempDir()), "\n")
+	if !strings.Contains(environment, "VIRTUAL_ENV="+filepath.Join(root, pythonVenvDirName)) {
+		t.Fatalf("missing VIRTUAL_ENV in %s", environment)
 	}
 }
 

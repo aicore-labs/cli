@@ -20,7 +20,7 @@ func fakeSDKRoot(t *testing.T) string {
 		"ui-sdk/dist/errors.js":    "export {}",
 		"ui-sdk/dist/handshake.js": "export {}",
 		"node-sdk/package.json":    `{"name":"@aicore-labs/node-sdk"}`,
-		"py-sdk/pyproject.toml":    "name = \"py-sdk\"",
+		"py-sdk/pyproject.toml":    "name = \"aicore-py-sdk\"",
 		"go-sdk/go.mod":            "module github.com/aicore-labs/go-sdk",
 	})
 	return root
@@ -85,7 +85,8 @@ func assertTemplateSpecifics(t *testing.T, name, root, target string) {
 	case "python":
 		assertFileContains(t, packagePath, "file:"+uiDir)
 		assertFileContains(t, filepath.Join(target, "process", "SDK_LOCAL.md"), "pip install -e")
-		assertFileContains(t, filepath.Join(target, "process", "SDK_LOCAL.md"), "import py_sdk")
+		assertFileContains(t, filepath.Join(target, "process", "SDK_LOCAL.md"), "import aicore_py_sdk")
+		assertFileContains(t, filepath.Join(target, "process", "main.py"), "from aicore_py_sdk import")
 		assertFileExists(t, filepath.Join(target, "process", "main.py"))
 	case "go":
 		assertFileContains(t, filepath.Join(target, "go.mod"), "=> "+goDir)

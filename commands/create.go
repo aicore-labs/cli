@@ -16,7 +16,7 @@ import (
 
 const usageCreate = "usage: aiext create [<dir>] [--id <id>] [--name <name>] [--version 0.1.0] " +
 	"[--template remote-ui|ui-server|node|python|go] [--ui <create-vite-template>] [--ui-arg <flag>] " +
-	"[--install] [--start] [--sdk auto|local|registry] [--sdk-root <path>]"
+	"[--install] [--start] [--sdk auto|local|registry] [--sdk-root <path>] [--python <exe>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
 var extensionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
@@ -32,6 +32,7 @@ type createOptions struct {
 	version    string
 	sdkSource  string
 	sdkRoot    string
+	python     string
 	install    bool
 	start      bool
 }
@@ -45,10 +46,11 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 	uiTemplate := set.String("ui", "", "create-vite template, e.g. react-ts (needed for non-interactive runs)")
 	var uiArgs stringListFlag
 	set.Var(&uiArgs, "ui-arg", "extra create-vite boolean flag (repeatable), e.g. --ui-arg=--eslint")
-	install := set.Bool("install", false, "run npm install after the extension is generated")
-	start := set.Bool("start", false, "run npm install and start development after the extension is generated")
+	install := set.Bool("install", false, "install UI and runtime dependencies after the extension is generated")
+	start := set.Bool("start", false, "install dependencies and start development after the extension is generated")
 	sdkSource := set.String("sdk", "", "auto (detect local SDK checkouts), local or registry")
 	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
+	pythonFlag := set.String("python", "", "base Python interpreter for the python template's .venv (default: python or py)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
@@ -115,6 +117,7 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 		version:    *version,
 		sdkSource:  source,
 		sdkRoot:    root,
+		python:     *pythonFlag,
 		install:    *install,
 		start:      *start,
 	}
@@ -170,7 +173,16 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	values := map[string]string{"{{ID}}": options.id, "{{NAME}}": options.name, "{{VERSION}}": options.version}
+	pythonRequirement := "# aicore-py-sdk is installed from the local SDK checkout by aiext"
+	if options.sdkSource == sdkSourceRegistry {
+		pythonRequirement = "aicore-py-sdk>=0.1.0"
+	}
+	values := map[string]string{
+		"{{ID}}":                 options.id,
+		"{{NAME}}":               options.name,
+		"{{VERSION}}":            options.version,
+		"{{PY_SDK_REQUIREMENT}}": pythonRequirement,
+	}
 	scaffold := scaffoldOptions{template: options.uiTemplate, uiArgs: options.uiArgs}
 	if err := uiScaffoldFunc(target, scaffold); err != nil {
 		return discardOnFailure(target, created, err)
@@ -187,6 +199,9 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	if err := applySDKSource(target, options, stderr); err != nil {
 		return discardOnFailure(target, created, err)
 	}
+	if err := writePythonSDKConfig(target, options); err != nil {
+		return discardOnFailure(target, created, err)
+	}
 
 	fmt.Fprintf(stdout, "created %s template %s@%s in %s\n", options.template, options.id, options.version, target)
 
@@ -194,7 +209,7 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := runPostCreate(target, action, options.template); err != nil {
+	if err := runPostCreate(target, action, options, stderr); err != nil {
 		return err
 	}
 	if action != postCreateStart {
@@ -214,7 +229,7 @@ func resolvePostCreate(options createOptions, out io.Writer) (postCreateAction, 
 	if !uiTerminalFunc() {
 		return postCreateNone, nil
 	}
-	return uiPostCreateFunc(out)
+	return uiPostCreateFunc(out, options.template)
 }
 
 // discardOnFailure 删除本次新建的目录，避免留下半成品；已存在的空目录保持原样。
@@ -344,9 +359,5 @@ func nextSteps(options createOptions, installed bool) []string {
 		}
 	}
 
-	steps := make([]string, 0, 3)
-	if options.template == "python" {
-		steps = append(steps, fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root))
-	}
-	return append(steps, develop, pack)
+	return []string{develop, pack}
 }

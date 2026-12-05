@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/aicore-labs/ext/manifest"
 )
 
 // createVitePackage tracks the latest create-vite release. A preflight checks
@@ -231,11 +234,16 @@ const (
 
 // promptPostCreate asks how to finish the generated project. EOF defaults to
 // doing nothing so a piped stdin can never block create.
-func promptPostCreate(out io.Writer) (postCreateAction, error) {
+func promptPostCreate(out io.Writer, template string) (postCreateAction, error) {
 	fmt.Fprintln(out, "after creating the extension:")
 	fmt.Fprintln(out, "  1) do nothing")
-	fmt.Fprintln(out, "  2) npm install")
-	fmt.Fprintln(out, "  3) npm install, then start development")
+	if template == "python" {
+		fmt.Fprintln(out, "  2) npm install, create .venv and install Python dependencies")
+		fmt.Fprintln(out, "  3) npm install, install Python dependencies, then start development")
+	} else {
+		fmt.Fprintln(out, "  2) npm install")
+		fmt.Fprintln(out, "  3) npm install, then start development")
+	}
 	reader := bufio.NewReader(os.Stdin)
 	for {
 		fmt.Fprint(out, "choice [1-3]: ")
@@ -259,20 +267,45 @@ func promptPostCreate(out io.Writer) (postCreateAction, error) {
 }
 
 // runPostCreate installs dependencies and optionally starts development.
-func runPostCreate(target string, action postCreateAction, template string) error {
+func runPostCreate(target string, action postCreateAction, options createOptions, stderr io.Writer) error {
 	if action == postCreateNone {
 		return nil
 	}
 	if err := uiInstallFunc(target); err != nil {
 		return err
 	}
+	if options.template == "python" {
+		if err := pythonEnvFunc(context.Background(), pythonEnvOptions{
+			root:       target,
+			python:     options.python,
+			sdkSource:  options.sdkSource,
+			sdkRoot:    options.sdkRoot,
+			constraint: pythonRuntimeConstraint(target),
+			stderr:     stderr,
+		}); err != nil {
+			return err
+		}
+	}
 	if action == postCreateStart {
-		if template == "remote-ui" {
+		if options.template == "remote-ui" {
 			return runNPMRunDev(target)
 		}
 		return uiStartFunc(target)
 	}
 	return nil
+}
+
+// pythonRuntimeConstraint 读取生成清单里的 Python 版本约束。
+func pythonRuntimeConstraint(target string) string {
+	data, err := os.ReadFile(filepath.Join(target, "manifest.json"))
+	if err != nil {
+		return ""
+	}
+	item, err := manifest.Parse(data)
+	if err != nil || item.Runtime == nil {
+		return ""
+	}
+	return item.Runtime.Constraint
 }
 
 func runNPMInstall(target string) error {
@@ -424,6 +457,14 @@ func extensionizeUI(target string, options createOptions) error {
 	}
 	if options.template == "go" {
 		if err := appendGitIgnore(target, "bin/"); err != nil {
+			return err
+		}
+	}
+	if options.template == "python" {
+		if err := appendGitIgnore(target, ".venv/"); err != nil {
+			return err
+		}
+		if err := appendGitIgnore(target, ".aiext.json"); err != nil {
 			return err
 		}
 	}
@@ -597,9 +638,9 @@ func writeDelegatedReadme(target string, options createOptions) error {
 		processBuild = "`aiext dev` compiles the process, starts the UI dev server and points `ui.devUrl` at it; `aiext pack` compiles the process and UI before packing."
 		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\nFor a standalone process bridge, use `aiext dev . --bridge`.\n\n"
 	case "python":
-		processLayout = "- `process/main.py` — Python bridge handlers (install the SDK as described in `process/SDK_LOCAL.md`)\n"
-		processBuild = "`aiext dev` runs the Python process from `process/main.py` and starts the UI dev server; `aiext pack` builds the UI before packing."
-		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params-file params.json\n~~~\n\nFor a standalone process bridge, use `aiext dev . --bridge`.\n\n"
+		processLayout = "- `process/main.py` — Python bridge handlers; `aiext dev` creates `.venv` and installs the SDK\n"
+		processBuild = "`aiext dev` creates `.venv`, installs Python dependencies, runs the process from `process/main.py` and starts the UI dev server; `aiext pack` builds the UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\n`aiext dev` creates `.venv` and installs the SDK/requirements when missing. For a standalone process bridge, use `aiext dev . --bridge`.\n\n"
 	case "go":
 		processLayout = "- `process/` — Go bridge compiled to `bin/<os>/<arch>/extension<ext>` by `aiext dev` / `aiext pack`\n"
 		processBuild = "`aiext dev` compiles the Go process, starts the UI dev server and points `ui.devUrl` at it; `aiext pack` compiles the process and UI before packing."

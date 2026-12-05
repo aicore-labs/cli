@@ -43,6 +43,9 @@ func resolveProcessCommand(item manifest.Manifest, root, override string) (comma
 
 	switch kind {
 	case manifest.RuntimePython:
+		if path, ok := pythonVenvInterpreter(root); ok {
+			return commandSpec{path: path, args: append([]string{entry}, args...)}, nil
+		}
 		path, err := lookPathWithFallback("python", "py")
 		if err != nil {
 			return commandSpec{}, err
@@ -151,6 +154,11 @@ func processEnvironment(item manifest.Manifest, root, dataDirectory string) []st
 	for name, value := range item.Process.Env {
 		environment = append(environment, name+"="+value)
 	}
+	if item.Runtime != nil && item.Runtime.Kind == manifest.RuntimePython {
+		if venvDir, ok := pythonVenvDir(root); ok {
+			environment = replaceEnv(environment, pythonVenvVars(venvDir))
+		}
+	}
 	return append(environment,
 		"AGENT_STUDIO_EXTENSION_ID="+item.ID,
 		"AGENT_STUDIO_EXTENSION_ROOT="+root,
@@ -158,6 +166,31 @@ func processEnvironment(item manifest.Manifest, root, dataDirectory string) []st
 		"AGENT_STUDIO_EXTENSION_DATA="+dataDirectory,
 		"AGENT_STUDIO_EXTENSION_TOKEN="+randomToken(),
 	)
+}
+
+// replaceEnv 删除同名变量后追加 additions，避免 PATH 等重复项。
+func replaceEnv(base, additions []string) []string {
+	replaced := make(map[string]bool, len(additions))
+	for _, entry := range additions {
+		if key, _, ok := strings.Cut(entry, "="); ok {
+			replaced[envKey(key)] = true
+		}
+	}
+	result := make([]string, 0, len(base)+len(additions))
+	for _, entry := range base {
+		if key, _, ok := strings.Cut(entry, "="); ok && replaced[envKey(key)] {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return append(result, additions...)
+}
+
+func envKey(key string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
 }
 
 func randomToken() string {

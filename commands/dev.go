@@ -23,7 +23,7 @@ import (
 
 const usageDev = "usage: aiext dev [<dir>] [--bridge] [--once] [--list] [--method <name>] " +
 	"[--params <json>|--params-file <path|->] [--timeout 10s] [--command <override>] " +
-	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>]\n\n" +
+	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>] [--python <exe>]\n\n" +
 	"default: build the process, start the UI dev server and write ui.devUrl; " +
 	"--bridge keeps the standalone process loop"
 
@@ -62,6 +62,7 @@ type devOptions struct {
 	build   string
 	noBuild bool
 	dataDir string
+	python  string
 }
 
 func runDev(args []string, stdout, stderr io.Writer) int {
@@ -79,6 +80,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	build := set.String("build", "", "command to run before each process build")
 	noBuild := set.Bool("no-build", false, "skip the process build; the UI dev server still starts")
 	dataDir := set.String("data-dir", "", "persistent data directory for --bridge / --once (default temporary)")
+	pythonFlag := set.String("python", "", "base Python interpreter for creating .venv (default: python or py)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
@@ -146,6 +148,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 		build:   *build,
 		noBuild: *noBuild,
 		dataDir: *dataDir,
+		python:  *pythonFlag,
 	}
 
 	var err error
@@ -216,6 +219,9 @@ func runDevOnce(options devOptions, stdout, stderr io.Writer) error {
 	}
 	if root, err = filepath.Abs(root); err != nil {
 		return fmt.Errorf("resolve package root: %w", err)
+	}
+	if err := ensureDevPython(context.Background(), root, item, options, stderr); err != nil {
+		return err
 	}
 
 	if !options.noBuild {
@@ -298,6 +304,9 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureDevPython(context.Background(), root, item, options, stderr); err != nil {
+		return err
+	}
 	dataDirectory, cleanup, err := devDataDirectory(options.dataDir)
 	if err != nil {
 		return err
@@ -371,6 +380,10 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 			nextItem, nextRoot, err := load()
 			if err != nil {
 				fmt.Fprintf(stderr, "dev: reload manifest failed; keeping the running process: %v\n", err)
+				continue
+			}
+			if err := ensureDevPython(ctx, nextRoot, nextItem, options, stderr); err != nil {
+				fmt.Fprintf(stderr, "dev: python env failed; keeping the running process: %v\n", err)
 				continue
 			}
 			// Windows 下运行中的 binary 会锁住可执行文件，先停再构建。

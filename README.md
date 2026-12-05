@@ -164,17 +164,23 @@ aiext create my-ext --template node --ui react-ts \
 - 交互模式保留 create-vite 的完整选择（framework/variant、custom starter、
   linter、DevTools）；scaffold 阶段始终不安装依赖、不启动 dev server。
   生成完成后再选择 `npm install` / 安装并开始开发，或用 `--install` / `--start`
-  直接指定；`--start` 对 bundled 模板执行 `aiext dev`。
+  直接指定；`--start` 对 bundled 模板执行 `aiext dev`。python 模板的安装步骤
+  还会创建 `.venv` 并安装 `aicore-py-sdk` 与 `requirements.txt`。
+- `--python <exe>` 指定 python 模板建 `.venv` 用的基础解释器；不传时依次尝试
+  `AIEXT_PYTHON`、`python`、`py`。解释器版本必须满足清单的
+  `runtime.constraint`。
 - 脚手架始终在 `<dir>/aiext-scaffold` 中执行，成功后移动到目标目录；失败或
   取消不会留下半成品。
 - `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
   依赖，否则使用 registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制
   已发布版本；`--sdk-root` 可显式指定检出根目录。
-- `--sdk registry` 时，`node` 的 `@aicore-labs/node-sdk` 与 `python` 的 `py-sdk`
+- `--sdk registry` 时，`node` 的 `@aicore-labs/node-sdk` 与 `python` 的 `aicore-py-sdk`
   尚未发布，会给出警告。
 - `--sdk local` 时：`@aicore-labs/ui-sdk` 改为 `file:<abs>/ui-sdk`；`node` 同时
   改写 `@aicore-labs/node-sdk`；`go` 给 `go.mod` 追加 `replace`；`python` 写入
-  `process/SDK_LOCAL.md`。
+  `process/SDK_LOCAL.md`，并把解析后的来源写进项目 `.aiext.json`，供后续
+  `aiext dev` 重建 `.venv`。`.aiext.json` 含本机 SDK 路径，已加入生成的
+  `.gitignore`。
 - 生成后用 `manifest.Parse`（宿主同一套规则）校验清单。目标目录必须不存在或为
   空；本次创建的目录在失败时会被删除，不留半成品。
 - extensionize 补丁：
@@ -200,11 +206,11 @@ aiext create my-ext --template node --ui react-ts \
   阶段明确报错。
 - `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url` 的 HTTPS
   origin，zip 里只打 `manifest.json`。
-- 顺序：`aiext dev`（按需自动 `npm install`）→ `aiext pack`；`pack` 会构建
-  进程和 UI，再校验并打包。只有需要单独查看 UI 构建产物时才运行
-  `npm run build`。
-- 开发：`aiext dev` 一条命令完成进程构建、UI 依赖安装、Vite 启动和
-  `ui.devUrl` 写入；Ctrl+C 退出时恢复 `manifest.json`。
+- 顺序：`aiext dev`（按需自动 `npm install`、python 项目还会创建 `.venv` 并
+  安装 Python 依赖）→ `aiext pack`；`pack` 会构建进程和 UI，再校验并打包。
+  只有需要单独查看 UI 构建产物时才运行 `npm run build`。
+- 开发：`aiext dev` 一条命令完成进程构建、UI 依赖安装、Python venv 准备、
+  Vite 启动和 `ui.devUrl` 写入；Ctrl+C 退出时恢复 `manifest.json`。
 - 只调进程：`aiext dev --bridge` 常驻独立进程，`aiext dev --once` 一次性调用。
 - 开发目录由宿主自动监听，不再需要手动开关。
 - 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
@@ -223,18 +229,19 @@ create-vite 失败或产物不是 Vite 工程为 `1`。
 aiext dev [dir] [--bridge] [--once] [--list] [--method echo] \
   [--params '{"value":"hi"}'] [--params-file params.json] [--timeout 10s] \
   [--command "python main.py"] [--pretty] [--watch] \
-  [--build <command>|--no-build] [--data-dir .aiext/data]
+  [--build <command>|--no-build] [--data-dir .aiext/data] [--python <exe>]
 ```
 
 默认是宿主开发模式：`aiext dev` 负责把工程准备成宿主可直接加载的开发目录。
 
-1. 缺少 `node_modules` 时执行 `npm install`。
-2. 构建进程（Go/Node 自动识别，`--build` / `--no-build` 可覆盖）。
-3. 缺少 `ui.entry` 时先构建一次 UI（宿主安装开发目录时仍会校验入口文件）。
-4. 启动 Vite：`npm run dev -- --host <host> --port <port> --strictPort`。
-5. 在 `manifest.json` 写入 `ui.devUrl`（默认 `http://127.0.0.1:5173`），
+1. python 项目确保 `.venv` 存在，并安装 `aicore-py-sdk` 与 `requirements.txt`。
+2. 缺少 `node_modules` 时执行 `npm install`。
+3. 构建进程（Go/Node 自动识别，`--build` / `--no-build` 可覆盖）。
+4. 缺少 `ui.entry` 时先构建一次 UI（宿主安装开发目录时仍会校验入口文件）。
+5. 启动 Vite：`npm run dev -- --host <host> --port <port> --strictPort`。
+6. 在 `manifest.json` 写入 `ui.devUrl`（默认 `http://127.0.0.1:5173`），
    退出时恢复原文件。
-6. 打印宿主开发目录路径、进程二进制路径和下一步操作。
+7. 打印宿主开发目录路径、进程二进制路径和下一步操作。
 
 宿主自己启动扩展进程，因此默认模式不会额外拉起 `extension.exe`。把命令打印的
 目录加入宿主的开发目录后，UI 走 Vite，进程由宿主管理。进程源码变化时 `dev`
@@ -248,7 +255,7 @@ aiext dev [dir] [--bridge] [--once] [--list] [--method echo] \
 
 | `runtime.kind` | 命令 |
 |---|---|
-| `python` | `python <entry>`，Windows 上先 `python` 再 `py` |
+| `python` | 优先 `<dir>/.venv` 内的解释器；没有时用 `python <entry>`，Windows 上先 `python` 再 `py` |
 | `node` | `node <entry>` |
 | `binary` | `<entry>`，`${os}` / `${arch}` / `${exe}` 按当前平台替换；`go.mod` + `process/` 时自动 `go build` |
 | `system` | 包内存在的 `entry` 路径，否则当成 PATH 命令名 |
@@ -273,8 +280,13 @@ aiext dev [dir] [--bridge] [--once] [--list] [--method echo] \
   下会先停进程再构建，避免可执行文件被占用。
 - `--no-build`：跳过自动构建，使用已有进程二进制。与 `--build` 互斥。
 - `--data-dir`：持久化数据目录；缺省使用临时目录并在退出时删除。
-- 环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/
-  DATA` 与 `AGENT_STUDIO_EXTENSION_TOKEN`（每次启动随机 hex）。工作目录为
+- `--python <exe>`：python 项目缺少 `.venv` 时用来创建环境；默认按
+  `AIEXT_PYTHON` / `python` / `py` 查找。
+- python 项目在启动前会确保 `.venv` 存在并安装 `aicore-py-sdk` 与
+  `requirements.txt`；依赖没变化时通过 `.venv/.aiext-python-env.json` 跳过 pip。
+- 环境：继承当前环境，再叠加 `process.env`、venv 的 `VIRTUAL_ENV`/`PATH`、
+  `AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/DATA` 与
+  `AGENT_STUDIO_EXTENSION_TOKEN`（每次启动随机 hex）。工作目录为
   `process.cwd` 或包根。
 
 一次性流程：
@@ -359,8 +371,10 @@ aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--build <command>|--no-build]
   一致）。此时以清单所在目录作为打包根，产物里的 `manifest.json` 始终位于 zip 根。
 - 构建完成后先用 `install.InspectDir` 校验；写完后用 `install.Inspect` 回读
   校验，任一步失败都会删除产物，不会留下半个 zip。
-- 内置忽略：`.git/`、`node_modules/`、根级 `dist/`、根级 `keys/`、`.DS_Store`、
-  `*.log`、`.extensionignore` 自身、`.aiext.json`。
+- 内置忽略：`.git/`、`node_modules/`、`.venv/`、`venv/`、根级 `dist/`、根级
+  `keys/`、`.DS_Store`、`*.log`、`.extensionignore` 自身、`.aiext.json`。
+- python 包的 `requirements.txt` 会随包分发；宿主首次启动时把它安装到扩展数据
+  目录的 venv。项目 `.venv/` 永远不入包。
 - 输出 zip 位于包目录内时会被自动排除；默认 `dist/` 整体忽略，避免把旧产物
   打进新包。`process/dist/` 这类嵌套目录不受影响。
 - `--sign` 时当前私钥即使放在包内（例如包根的 `signing.pem`）也会被排除，绝不

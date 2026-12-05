@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict
 
-from py_sdk import Context, serve
+from aicore_py_sdk import Context, serve
 
 
 def greeting() -> str:

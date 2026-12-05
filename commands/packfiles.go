@@ -101,7 +101,8 @@ func walkPackageFiles(root string, excludes map[string]bool, filter func(relativ
 //
 // 只忽略包根下的 dist/ 和 keys/，process/dist/ 这类运行时产物仍然入包。
 func skipDirectory(relative, name string) bool {
-	return name == ".git" || name == "node_modules" || relative == "dist" || relative == "keys"
+	return name == ".git" || name == "node_modules" || name == ".venv" || name == "venv" ||
+		relative == "dist" || relative == "keys"
 }
 
 // skipFile 是内置忽略的文件：系统噪音、项目配置、忽略文件自身与日志。

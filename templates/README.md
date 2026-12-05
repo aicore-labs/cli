@@ -82,7 +82,7 @@ versions. `--sdk-root <path>` (or `sdk.root` in `.aiext.json`) pins the checkout
 ### `--sdk registry`
 
 Leaves dependency versions as published: `@aicore-labs/ui-sdk@^0.1.0` and
-`github.com/aicore-labs/go-sdk v0.1.0`. `@aicore-labs/node-sdk` and `py-sdk` are
+`github.com/aicore-labs/go-sdk v0.1.0`. `@aicore-labs/node-sdk` and `aicore-py-sdk` are
 not on a registry yet, so `create` warns for the `node` and `python` templates.
 
 ### `--sdk local`
@@ -96,7 +96,10 @@ Use the checkout you are working in:
 - **Go**: adds `replace github.com/aicore-labs/go-sdk => <abs>/sdks/go-sdk` to
   `go.mod`;
 - **Python**: writes `process/SDK_LOCAL.md` with
-  `pip install -e <abs>/sdks/py-sdk` (a checkout named `py_sdk` is accepted too).
+  `pip install -e <abs>/sdks/py-sdk` (a checkout named `py_sdk` is accepted too)
+  and records the resolved source in `.aiext.json`; `aiext create --install` /
+  `aiext dev` create `.venv` and install the SDK plus `requirements.txt`.
+  The package imports as `aicore_py_sdk` (PyPI name `aicore-py-sdk`).
 
 ## After creating
 
@@ -105,7 +108,7 @@ Use the checkout you are working in:
 | `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
 | `ui-server` | `aiext dev .`, then `aiext pack .` |
 | `node` | `aiext dev .`, then `aiext pack .` |
-| `python` | `pip install -e …/sdks/py-sdk`, `aiext dev .`, `aiext pack .` |
+| `python` | `aiext dev .` (creates `.venv` and installs dependencies), then `aiext pack .` |
 | `go` | `aiext dev .`, then `aiext pack .` |
 
 For bundled templates, `aiext dev` installs UI dependencies when needed, builds

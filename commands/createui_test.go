@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -41,7 +42,7 @@ func stubInteractiveTerminal(t *testing.T, interactive bool) {
 	previous := uiTerminalFunc
 	uiTerminalFunc = func() bool { return interactive }
 	previousPrompt := uiPostCreateFunc
-	uiPostCreateFunc = func(io.Writer) (postCreateAction, error) { return postCreateNone, nil }
+	uiPostCreateFunc = func(io.Writer, string) (postCreateAction, error) { return postCreateNone, nil }
 	t.Cleanup(func() {
 		uiTerminalFunc = previous
 		uiPostCreateFunc = previousPrompt
@@ -51,7 +52,7 @@ func stubInteractiveTerminal(t *testing.T, interactive bool) {
 func stubPostCreate(t *testing.T, action postCreateAction) {
 	t.Helper()
 	previous := uiPostCreateFunc
-	uiPostCreateFunc = func(io.Writer) (postCreateAction, error) { return action, nil }
+	uiPostCreateFunc = func(io.Writer, string) (postCreateAction, error) { return action, nil }
 	t.Cleanup(func() { uiPostCreateFunc = previous })
 }
 
@@ -60,6 +61,7 @@ func stubPostCreateRunners(t *testing.T, calls *[]string) {
 	t.Helper()
 	previousInstall := uiInstallFunc
 	previousStart := uiStartFunc
+	previousPython := pythonEnvFunc
 	uiInstallFunc = func(target string) error {
 		*calls = append(*calls, "install:"+target)
 		return nil
@@ -68,9 +70,14 @@ func stubPostCreateRunners(t *testing.T, calls *[]string) {
 		*calls = append(*calls, "start:"+target)
 		return nil
 	}
+	pythonEnvFunc = func(_ context.Context, options pythonEnvOptions) error {
+		*calls = append(*calls, "python:"+options.root)
+		return nil
+	}
 	t.Cleanup(func() {
 		uiInstallFunc = previousInstall
 		uiStartFunc = previousStart
+		pythonEnvFunc = previousPython
 	})
 }
 
@@ -497,6 +504,50 @@ func TestCreatePythonAddsLocalSDKNote(t *testing.T) {
 	assertFileMissing(t, filepath.Join(target, "ui"))
 }
 
+func TestCreatePythonInstallCreatesVenv(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "python", "--ui", "react-ts",
+		"--install", "--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if got := strings.Join(calls, ","); got != "install:"+target+",python:"+target {
+		t.Fatalf("post-create calls = %q", got)
+	}
+	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "local"`)
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "local SDK checkout")
+	assertFileContains(t, filepath.Join(target, ".gitignore"), ".venv/")
+	assertFileContains(t, filepath.Join(target, ".gitignore"), ".aiext.json")
+	assertFileContains(t, filepath.Join(target, ".extensionignore"), ".venv/")
+}
+
+func TestCreatePythonRegistryWritesSDKRequirement(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	calls := []string{}
+	stubPostCreateRunners(t, &calls)
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--template", "python", "--ui", "react-ts",
+		"--install", "--sdk", "registry")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if !strings.Contains(stderr, "aicore-py-sdk is not published") {
+		t.Fatalf("missing registry warning: %q", stderr)
+	}
+	assertFileContains(t, filepath.Join(target, "requirements.txt"), "aicore-py-sdk>=0.1.0")
+	assertFileContains(t, filepath.Join(target, ".aiext.json"), `"source": "registry"`)
+}
+
 func TestCreateGoRewritesReplace(t *testing.T) {
 	root := fakeSDKRoot(t)
 	stubInteractiveTerminal(t, true)
@@ -763,7 +814,7 @@ func TestPromptPostCreate(t *testing.T) {
 				_ = read.Close()
 			}()
 
-			got, err := promptPostCreate(io.Discard)
+			got, err := promptPostCreate(io.Discard, "ui-server")
 			if err != nil {
 				t.Fatalf("promptPostCreate: %v", err)
 			}

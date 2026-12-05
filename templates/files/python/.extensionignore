@@ -1,4 +1,4 @@
-# Ship manifest.json, ui/ and process/main.py.
+# Ship manifest.json, ui/, process/main.py and requirements.txt.
 node_modules/
 src/
 dist/
@@ -15,6 +15,7 @@ bun.lockb
 __pycache__/
 *.pyc
 *.log
-requirements.txt
+.venv/
+venv/
 process/SDK_LOCAL.md
 /README.md

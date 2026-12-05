@@ -1,4 +1,3 @@
-# No third-party runtime dependencies.
-# Install the SDK instead:
-#   pip install -e <repo>/sdks/py-sdk    (local checkout, see process/SDK_LOCAL.md)
-#   pip install py-sdk                   (published package)
+# Add third-party runtime dependencies here.
+# The Agent Studio Python SDK requirement is managed by aiext.
+{{PY_SDK_REQUIREMENT}}
