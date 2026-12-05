@@ -23,7 +23,7 @@ import (
 
 const usageDev = "usage: aiext dev [<dir>] [--once] [--list] [--method <name>] " +
 	"[--params <json>|--params-file <path|->] [--timeout 10s] [--command <override>] " +
-	"[--pretty] [--watch] [--build <command>] [--data-dir <path>]"
+	"[--pretty] [--watch] [--build <command>|--no-build] [--data-dir <path>]"
 
 const (
 	devRequestID       = 1
@@ -57,6 +57,7 @@ type devOptions struct {
 	pretty  bool
 	watch   bool
 	build   string
+	noBuild bool
 	dataDir string
 }
 
@@ -72,6 +73,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	pretty := set.Bool("pretty", false, "indent JSON frames for humans")
 	watch := set.Bool("watch", true, "watch manifest and process sources and restart")
 	build := set.String("build", "", "command to run before start and each restart")
+	noBuild := set.Bool("no-build", false, "skip the inferred process build before start")
 	dataDir := set.String("data-dir", "", "persistent data directory (default temporary)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
@@ -81,9 +83,12 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 	if len(positionals) > 1 {
 		return usageErrorf(set, stderr, "dev accepts at most one <dir> argument")
 	}
-	if *list && (*once || *method != "" || *params != "" || *paramsFile != "" || *build != "" || *dataDir != "") {
+	if *list && (*once || *method != "" || *params != "" || *paramsFile != "" || *build != "" || *noBuild || *dataDir != "") {
 		return usageErrorf(set, stderr,
-			"--list cannot be combined with --once, --method, --params, --build or --data-dir")
+			"--list cannot be combined with --once, --method, --params, --build, --no-build or --data-dir")
+	}
+	if *build != "" && *noBuild {
+		return usageErrorf(set, stderr, "--build and --no-build are mutually exclusive")
 	}
 	if *method != "" && !*once {
 		return usageErrorf(set, stderr, "--method requires --once")
@@ -120,6 +125,7 @@ func runDev(args []string, stdout, stderr io.Writer) int {
 		pretty:  *pretty,
 		watch:   *watch,
 		build:   *build,
+		noBuild: *noBuild,
 		dataDir: *dataDir,
 	}
 
@@ -191,6 +197,11 @@ func runDevOnce(options devOptions, stdout, stderr io.Writer) error {
 		return fmt.Errorf("resolve package root: %w", err)
 	}
 
+	if !options.noBuild {
+		if err := buildProcess("dev", root, item, options.build, stderr); err != nil {
+			return err
+		}
+	}
 	spec, err := resolveProcessCommand(item, root, options.command)
 	if err != nil {
 		return err
@@ -200,11 +211,6 @@ func runDevOnce(options devOptions, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer cleanup()
-	if options.build != "" {
-		if err := runDevBuild(options.build, processWorkingDirectory(item, root), stderr); err != nil {
-			return err
-		}
-	}
 
 	process, err := startDevProcess(item, root, spec, dataDirectory, stdout, stderr, options.pretty, false)
 	if err != nil {
@@ -246,32 +252,28 @@ func runDevOnce(options devOptions, stdout, stderr io.Writer) error {
 
 // runDevLoop 常驻运行扩展进程，在源码或清单变化后重启。
 func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
-	load := func() (manifest.Manifest, string, commandSpec, error) {
+	load := func() (manifest.Manifest, string, error) {
 		item, root, err := install.LoadManifest(options.dir)
 		if err != nil {
-			return manifest.Manifest{}, "", commandSpec{}, err
+			return manifest.Manifest{}, "", err
 		}
 		if item.Process == nil {
-			return manifest.Manifest{}, "", commandSpec{},
+			return manifest.Manifest{}, "",
 				fmt.Errorf("%s has no process section; dev needs a manifest with process", options.dir)
 		}
 		root, err = filepath.Abs(root)
 		if err != nil {
-			return manifest.Manifest{}, "", commandSpec{}, fmt.Errorf("resolve package root: %w", err)
+			return manifest.Manifest{}, "", fmt.Errorf("resolve package root: %w", err)
 		}
-		spec, err := resolveProcessCommand(item, root, options.command)
-		if err != nil {
-			return manifest.Manifest{}, "", commandSpec{}, err
-		}
-		return item, root, spec, nil
+		return item, root, nil
 	}
 	build := func(item manifest.Manifest, root string) error {
-		if options.build == "" {
+		if options.noBuild {
 			return nil
 		}
-		return runDevBuild(options.build, processWorkingDirectory(item, root), stderr)
+		return buildProcess("dev", root, item, options.build, stderr)
 	}
-	item, root, spec, err := load()
+	item, root, err := load()
 	if err != nil {
 		return err
 	}
@@ -285,6 +287,10 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 	}
 
 	if err := build(item, root); err != nil {
+		return err
+	}
+	spec, err := resolveProcessCommand(item, root, options.command)
+	if err != nil {
 		return err
 	}
 	process, err := start(item, root, spec)
@@ -337,7 +343,7 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 			}
 			return nil
 		case <-changes:
-			nextItem, nextRoot, nextSpec, err := load()
+			nextItem, nextRoot, err := load()
 			if err != nil {
 				fmt.Fprintf(stderr, "dev: reload manifest failed; keeping the running process: %v\n", err)
 				continue
@@ -359,11 +365,16 @@ func runDevLoop(options devOptions, stdout, stderr io.Writer) error {
 					continue
 				}
 			}
+			nextSpec, err := resolveProcessCommand(nextItem, nextRoot, options.command)
+			if err != nil {
+				fmt.Fprintf(stderr, "dev: resolve process failed; process stopped until the next change: %v\n", err)
+				continue
+			}
 			process, err = start(nextItem, nextRoot, nextSpec)
 			if err != nil {
 				return err
 			}
-			item, root, spec = nextItem, nextRoot, nextSpec
+			item, root = nextItem, nextRoot
 			startWatch(root, item)
 		}
 	}
@@ -433,26 +444,6 @@ func devDataDirectory(path string) (string, func(), error) {
 		return "", nil, fmt.Errorf("create data directory: %w", err)
 	}
 	return absolute, func() {}, nil
-}
-
-func runDevBuild(raw, directory string, stderr io.Writer) error {
-	parts, err := splitCommandLine(raw)
-	if err != nil {
-		return err
-	}
-	if len(parts) == 0 {
-		return errors.New("--build is empty")
-	}
-	fmt.Fprintf(stderr, "dev: build: %s\n", raw)
-	command := exec.Command(parts[0], parts[1:]...)
-	command.Dir = directory
-	command.Env = os.Environ()
-	command.Stdout = stderr
-	command.Stderr = stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("build %q: %w", raw, err)
-	}
-	return nil
 }
 
 // printBridgeMethods 列出清单里声明的桥接方法，不启动进程。

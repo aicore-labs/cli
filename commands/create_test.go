@@ -91,6 +91,7 @@ func assertTemplateSpecifics(t *testing.T, name, root, target string) {
 		assertFileContains(t, filepath.Join(target, "go.mod"), "=> "+goDir)
 		assertFileContains(t, packagePath, "file:"+uiDir)
 		assertFileExists(t, filepath.Join(target, "process", "main.go"))
+		assertFileContains(t, filepath.Join(target, ".gitignore"), "bin/")
 	case "remote-ui":
 		assertFileContains(t, packagePath, "file:"+uiDir)
 		assertFileExists(t, filepath.Join(target, "src", "main.tsx"))

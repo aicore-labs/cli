@@ -16,7 +16,7 @@ create-vite.
 | `ui-server` | `bundled` + `load=server` | – | `npm run build` → `ui/` | – |
 | `node` | `bundled` + `load=server` | Node (`>=20`) | `npm run build:ui` | `build:process` (`tsc`) |
 | `python` | `bundled` + `load=server` | Python (`>=3.10`) | `npm run build` | Python entry direct |
-| `go` | `bundled` + `load=server` | Go binary (`platforms`) | `npm run build` | `build.ps1` / `build.sh` |
+| `go` | `bundled` + `load=server` | Go binary (`platforms`) | `aiext pack` | `aiext dev` / `aiext pack` (`go build`) |
 
 All five are `kind: "ui"` and declare `permissions.notifications: true` for the
 generated page sample. `node`, `python` and `go` also declare
@@ -62,6 +62,9 @@ All templates use the three placeholders in `manifest.json`.
   `@aicore-labs/ui-sdk` dependency, `base: './'` + `outDir: ui` build flags,
   `src/extension.ts|js` wrapper, `.extensionignore` entries and a generated
   README.
+- Templates ship no `.sh` or `.ps1` files: `aiext dev` builds the process,
+  `aiext pack` builds the process and UI, and `--build` / `--no-build` cover
+  custom or prebuilt projects.
 - For React and Vue (detected from `package.json` dependencies), the
   create-vite page is replaced by a working sample: connect status, host theme,
   host storage counter, `notify` and `window.popout` / `dock`. Svelte, Solid,
@@ -100,19 +103,19 @@ Use the checkout you are working in:
 | Template | Next steps |
 |---|---|
 | `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
-| `ui-server` | `npm install && npm run build`, then `aiext check .` |
-| `node` | `npm install && npm run build`, `aiext dev . --once --method echo` |
-| `python` | `pip install -e …/sdks/py-sdk`, `npm install && npm run build`, `aiext dev . --once --method echo` |
-| `go` | `npm install && npm run build`, `./build.ps1` or `./build.sh`, `aiext dev . --once --method echo` |
+| `ui-server` | `npm install`, then `aiext pack .` (builds the UI) |
+| `node` | `npm install`, `aiext dev .`, `aiext pack .` |
+| `python` | `pip install -e …/sdks/py-sdk`, `npm install`, `aiext dev .`, `aiext pack .` |
+| `go` | `npm install`, `aiext dev .`, `aiext pack .` |
 
-For every bundled template, build the Vite app (`npm run build`) before
-`aiext check` / `aiext pack`; generated next steps already include it.
+For bundled templates, `aiext pack` builds the process and UI before packing;
+`npm run build` is only needed when you want the UI output without packaging.
 
 Then, for every template:
 
 ```bash
-aiext check <dir>
-aiext pack <dir>              # writes <dir>/dist/<id>-<version>.zip
+aiext pack <dir>              # builds bundled UI/process, writes <dir>/dist/<id>-<version>.zip
+aiext check <dir>             # after the build, if you want the package summary
 ```
 
 `create` prints the same list tailored to the chosen template.
@@ -120,10 +123,10 @@ aiext pack <dir>              # writes <dir>/dist/<id>-<version>.zip
 ## Adding a template
 
 1. Add `files/<name>/` with at least `manifest.json` and `.extensionignore`;
-   runtime files (process entry, build scripts) live here too. UI source is
-   never part of a template — create-vite provides it.
-2. Keep it tiny and readable — no frameworks, no committed `node_modules` or
-   build output.
+   runtime source files live here too. UI source is never part of a template —
+   create-vite provides it.
+2. Keep it tiny and readable — no frameworks, no committed `node_modules`, no
+   build output, and no `.sh` / `.ps1` build scripts.
 3. `go test ./templates/...` parses every manifest and fails on a broken
    template; `go test ./...` creates each template end to end.
 

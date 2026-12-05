@@ -328,44 +328,32 @@ func printNextSteps(out io.Writer, options createOptions, installed bool) {
 
 func nextSteps(options createOptions, installed bool) []string {
 	root := options.dir
-	runEcho := fmt.Sprintf("aiext dev %s --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
-	buildUI := fmt.Sprintf("cd %s && npm install && npm run build", root)
-	if installed {
-		buildUI = fmt.Sprintf("cd %s && npm run build", root)
-	}
+	install := fmt.Sprintf("cd %s && npm install", root)
+	develop := fmt.Sprintf("aiext dev %s", root)
+	pack := fmt.Sprintf("aiext pack %s", root)
 
-	steps := map[string][]string{
-		"remote-ui": {
+	if options.template == "remote-ui" {
+		buildUI := fmt.Sprintf("cd %s && npm install && npm run build", root)
+		if installed {
+			buildUI = fmt.Sprintf("cd %s && npm run build", root)
+		}
+		return []string{
 			buildUI,
 			fmt.Sprintf("deploy %s/ui to the HTTPS origin in ui.url and keep ui.allowedOrigins in sync", root),
 			fmt.Sprintf("aiext check %s", root),
-			fmt.Sprintf("aiext pack %s", root),
-		},
-		"ui-server": {
-			buildUI,
-			fmt.Sprintf("aiext check %s", root),
-			fmt.Sprintf("aiext pack %s", root),
-		},
-		"node": {
-			buildUI,
-			runEcho,
-			fmt.Sprintf("aiext check %s", root),
-			fmt.Sprintf("aiext pack %s", root),
-		},
-		"python": {
-			fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root),
-			buildUI,
-			runEcho,
-			fmt.Sprintf("aiext check %s", root),
-			fmt.Sprintf("aiext pack %s", root),
-		},
-		"go": {
-			buildUI,
-			fmt.Sprintf("cd %s && ./build.ps1 (Windows) or ./build.sh", root),
-			runEcho,
-			fmt.Sprintf("aiext check %s", root),
-			fmt.Sprintf("aiext pack %s", root),
-		},
+			pack,
+		}
 	}
-	return steps[options.template]
+
+	steps := make([]string, 0, 3)
+	if options.template == "python" {
+		steps = append(steps, fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root))
+	}
+	if !installed {
+		steps = append(steps, install)
+	}
+	if options.template == "ui-server" {
+		return append(steps, pack)
+	}
+	return append(steps, develop, pack)
 }

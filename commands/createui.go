@@ -403,7 +403,38 @@ func extensionizeUI(target string, options createOptions) error {
 	if err := writeFrameworkSample(target, document); err != nil {
 		return err
 	}
+	if options.template == "go" {
+		if err := appendGitIgnore(target, "bin/"); err != nil {
+			return err
+		}
+	}
 	return writeDelegatedReadme(target, options)
+}
+
+// appendGitIgnore adds a line to create-vite's .gitignore once.
+func appendGitIgnore(target, line string) error {
+	path := filepath.Join(target, ".gitignore")
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return os.WriteFile(path, []byte(line+"\n"), 0o644)
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	content := string(data)
+	for _, existing := range strings.Split(content, "\n") {
+		if strings.TrimSpace(existing) == line {
+			return nil
+		}
+	}
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += line + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
 
 // patchedViteBuild keeps any tsc/vue-tsc step from create-vite and points the
@@ -543,17 +574,17 @@ func writeDelegatedReadme(target string, options createOptions) error {
 	var processLayout, processBuild, processSteps string
 	switch options.template {
 	case "node":
-		processLayout = "- `process/` — Node bridge handlers, compiled to `process/dist/main.js` by `npm run build:process`\n"
-		processBuild = "`npm run build` compiles the process first, then the UI (`build:process` → `build:ui`)."
-		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processLayout = "- `process/` — Node bridge handlers, compiled to `process/dist/main.js` by `aiext dev` / `aiext pack`\n"
+		processBuild = "`aiext dev` compiles the process and starts the bridge; `aiext pack` compiles the process and UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
 	case "python":
 		processLayout = "- `process/main.py` — Python bridge handlers (install the SDK as described in `process/SDK_LOCAL.md`)\n"
-		processBuild = "`npm run build` only builds the UI; the Python process runs from `process/main.py`."
-		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processBuild = "The Python process runs directly from `process/main.py`; `aiext pack` builds the UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
 	case "go":
-		processLayout = "- `process/` + `build.ps1` / `build.sh` — Go bridge compiled to `bin/<os>/<arch>/extension<ext>`\n"
-		processBuild = "`npm run build` only builds the UI; run `./build.ps1` (Windows) or `./build.sh` for the Go process."
-		processSteps = "## Run the bridge\n\n~~~bash\n./build.ps1  # Windows, or ./build.sh\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processLayout = "- `process/` — Go bridge compiled to `bin/<os>/<arch>/extension<ext>` by `aiext dev` / `aiext pack`\n"
+		processBuild = "`aiext dev` compiles the Go process and starts the bridge; `aiext pack` compiles the process and UI before packing."
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params-file params.json\n~~~\n\n"
 	}
 	content := strings.ReplaceAll(delegatedReadmeTemplate, "~", "`")
 	content = fmt.Sprintf(content, name, options.template, processLayout, processBuild, processSteps)
@@ -637,12 +668,14 @@ Scaffolded by ~aiext create~ with a [create-vite](https://github.com/vitejs/vite
 
 ~~~bash
 npm install
-npm run build
 ~~~
+
+~aiext pack~ builds the process and UI before packing. Run ~npm run build~ only
+when you want the UI output without packaging.
 
 %s
 
-The build script runs ~vite build --base=./ --outDir=ui --emptyOutDir~:
+The UI build script runs ~vite build --base=./ --outDir=ui --emptyOutDir~:
 ~base: './'~ keeps assets relative to the loopback origin the host serves, and
 ~outDir: 'ui'~ matches ~ui.entry~.
 

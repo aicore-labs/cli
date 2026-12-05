@@ -73,10 +73,10 @@ aiext --version
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
 | `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--ui-arg`、`--install`、`--start`、`--sdk auto\|local\|registry`、`--sdk-root` |
-| `dev [dir]` | 开发调试：默认常驻进程并监听源码；`--once` 执行一次调用；`--list` 只列方法 | `--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--data-dir` |
+| `dev [dir]` | 开发调试：默认常驻进程并监听源码；`--once` 执行一次调用；`--list` 只列方法 | `--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--no-build`、`--data-dir` |
 | `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
 | `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
-| `pack [dir]` | 校验后写出确定性 zip（默认 `<dir>/dist/<id>-<version>.zip`），并在写完回读校验 | `-o`、`--ignore`、`--sign`、`--json` |
+| `pack [dir]` | 构建、校验后写出确定性 zip（默认 `<dir>/dist/<id>-<version>.zip`），并在写完回读校验 | `-o`、`--ignore`、`--build`、`--no-build`、`--sign`、`--json` |
 | `sign [dir\|zip]` | 为包写入 `signature.json`；`--init-key` 生成 Ed25519 私钥 | `--key`、`--publisher`、`--key-id`、`--init-key`、`--out` |
 
 所有 `[dir|zip]` 都可以省略，缺省为当前目录。
@@ -183,6 +183,8 @@ aiext create my-ext --template node --ui react-ts \
     （保留 create-vite 原有的 `tsc`/`vue-tsc` 前置步骤；`node` 串联
     `build:process` 与 `build:ui`）；
   - 写入 `src/extension.ts`（JS 模板为 `src/extension.js`）包装 `connect()`；
+  - Go 模板不再生成 `build.ps1` / `build.sh`：`aiext dev` 用 `go build` 编译
+    进程，`aiext pack` 同时构建进程与 UI；
   - React / Vue 工程（按 `package.json` 依赖识别）用可运行的示例页覆盖
     `src/App.tsx|jsx|vue`：连接状态、宿主主题、storage 计数、`notify` 与
     `window.popout` / `dock`；其它框架保留 create-vite 默认页面；
@@ -197,11 +199,12 @@ aiext create my-ext --template node --ui react-ts \
   阶段明确报错。
 - `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url` 的 HTTPS
   origin，zip 里只打 `manifest.json`。
-- 顺序：先 `npm install && npm run build`，再 `aiext check` / `aiext pack`；
-  `ui.entry` 必须在打包前存在。
+- 顺序：`npm install` 后直接 `aiext pack`；`pack` 会构建进程和 UI，再校验并
+  打包。只有需要单独查看 UI 构建产物时才运行 `npm run build`。
 - UI 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
   （如 `http://localhost:5173`），打包前移除。
-- 进程开发：`aiext dev` 常驻运行并监听源码；`aiext dev --once` 用于一次性调用。
+- 进程开发：`aiext dev` 自动构建进程（Go/Node）并常驻监听源码；
+  `aiext dev --once` 用于一次性调用。
 - 开发目录由宿主自动监听，不再需要手动开关。
 - 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
   SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
@@ -218,7 +221,7 @@ create-vite 失败或产物不是 Vite 工程为 `1`。
 ```bash
 aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
   [--params-file params.json] [--timeout 10s] [--command "python main.py"] \
-  [--pretty] [--watch] [--build "npm run build:process"] [--data-dir .aiext/data]
+  [--pretty] [--watch] [--build <command>|--no-build] [--data-dir .aiext/data]
 ```
 
 `dev` 不依赖宿主，直接按清单拉起进程。默认是常驻开发循环：发送 `initialize`
@@ -230,7 +233,7 @@ aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
 |---|---|
 | `python` | `python <entry>`，Windows 上先 `python` 再 `py` |
 | `node` | `node <entry>` |
-| `binary` | `<entry>`，`${os}` / `${arch}` / `${exe}` 按当前平台替换，文件必须存在 |
+| `binary` | `<entry>`，`${os}` / `${arch}` / `${exe}` 按当前平台替换；`go.mod` + `process/` 时自动 `go build` |
 | `system` | 包内存在的 `entry` 路径，否则当成 PATH 命令名 |
 | 任意 | `--command` 覆盖（支持引号，例如 `--command "python main.py"`） |
 
@@ -242,8 +245,12 @@ aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
 - `--watch`：默认开启；监听清单、`package.json`/`go.mod` 等根文件与 `process/`
   源码，忽略 `node_modules`、`dist`、`build`、`bin`、`__pycache__`、`.venv` 等；
   传 `--watch=false` 关闭。
-- `--build`：启动前和每次重启前执行的命令。非 binary 运行时构建失败会保留当前
-  进程；binary 在 Windows 下会先停进程再构建，避免可执行文件被占用。
+- 自动构建：`binary` 且存在 `go.mod` + `process/` 时执行
+  `go build -trimpath -o <entry> ./process`；`node` 且 `package.json` 有
+  `build:process` 时执行 `npm run build:process`；`python` / `system` 跳过。
+- `--build`：覆盖自动构建命令。非 binary 运行时构建失败会保留当前进程；
+  binary 在 Windows 下会先停进程再构建，避免可执行文件被占用。
+- `--no-build`：跳过自动构建，使用已有进程二进制。与 `--build` 互斥。
 - `--data-dir`：持久化数据目录；缺省使用临时目录并在退出时删除。
 - 环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/
   DATA` 与 `AGENT_STUDIO_EXTENSION_TOKEN`（每次启动随机 hex）。工作目录为
@@ -318,16 +325,19 @@ aiext types [dir|zip] --lang ts|go|python [--out <path>] [--package <name>] [--c
 ## 打包规则
 
 ```bash
-aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]
+aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--build <command>|--no-build] [--sign] [--json]
 ```
 
+- 对目录目标，默认先构建进程和 bundled UI：Go 执行 `go build`，Node 执行
+  `build:process`，UI 执行 `build:ui`（没有则 `build`）。`--no-build` 跳过，
+  `--build` 覆盖进程构建命令；zip 目标不构建。
 - `-o` 省略时写**包根**下的 `dist/<id>-<version>.zip`（在包目录内执行时就是
   `./dist/...`）；指向已存在目录或以 `/` 结尾时，自动拼接规范文件名。显式
   `-o` 的相对路径仍按当前目录解析。
 - 清单必须位于包根目录，或位于**唯一**的顶层目录（与 `install.LoadManifest`
   一致）。此时以清单所在目录作为打包根，产物里的 `manifest.json` 始终位于 zip 根。
-- 打包前先用 `install.InspectDir` 校验；写完后用 `install.Inspect` 回读校验，
-  任一步失败都会删除产物，不会留下半个 zip。
+- 构建完成后先用 `install.InspectDir` 校验；写完后用 `install.Inspect` 回读
+  校验，任一步失败都会删除产物，不会留下半个 zip。
 - 内置忽略：`.git/`、`node_modules/`、根级 `dist/`、根级 `keys/`、`.DS_Store`、
   `*.log`、`.extensionignore` 自身、`.aiext.json`。
 - 输出 zip 位于包目录内时会被自动排除；默认 `dist/` 整体忽略，避免把旧产物

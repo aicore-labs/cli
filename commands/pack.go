@@ -14,7 +14,8 @@ import (
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usagePack = "usage: aiext pack [<dir>] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]"
+const usagePack = "usage: aiext pack [<dir>] [-o <zip|dir>] [--ignore <file>] " +
+	"[--build <command>|--no-build] [--sign] [--json]"
 
 // errMissingSigning 表示启用了签名但没有解析到 key/publisher，属于用法错误。
 var errMissingSigning = errors.New("signing credentials are missing")
@@ -46,6 +47,8 @@ func runPack(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("pack", usagePack, stderr)
 	out := set.String("o", "", "output zip or directory (default <package>/dist/<id>-<version>.zip)")
 	ignoreFile := set.String("ignore", "", "additional ignore file merged with <dir>/.extensionignore")
+	build := set.String("build", "", "command to build the process before packing")
+	noBuild := set.Bool("no-build", false, "skip building the process and UI before packing")
 	signPackage := set.Bool("sign", false, "sign the package before writing the zip")
 	keyPath := set.String("key", "", "Ed25519 private key PEM (overrides config)")
 	publisher := set.String("publisher", "", "publisher id (overrides config)")
@@ -63,7 +66,13 @@ func runPack(args []string, stdout, stderr io.Writer) int {
 	if !*signPackage && (*keyPath != "" || *publisher != "" || *keyID != "") {
 		return usageErrorf(set, stderr, "--key, --publisher and --key-id require --sign")
 	}
+	if *build != "" && *noBuild {
+		return usageErrorf(set, stderr, "--build and --no-build are mutually exclusive")
+	}
 
+	if err := preparePackBuild(target, *build, *noBuild, stderr); err != nil {
+		return reportPackError(stdout, stderr, target, *jsonOut, err)
+	}
 	root, item, err := packageDir(target)
 	if err != nil {
 		return reportPackError(stdout, stderr, target, *jsonOut, err)
@@ -143,6 +152,38 @@ func resolvePackOutput(out, root string, item manifest.Manifest) string {
 		return filepath.Join(out, name)
 	}
 	return out
+}
+
+// preparePackBuild builds the process and bundled UI before strict package
+// validation, so `aiext pack` works on a freshly created project.
+func preparePackBuild(target, build string, noBuild bool, stderr io.Writer) error {
+	if noBuild {
+		return nil
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		// packageDir reports missing targets with more context.
+		return nil
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	item, root, err := install.LoadManifest(target)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return fmt.Errorf("resolve package root: %w", err)
+	}
+	if item.Process != nil {
+		if err := buildProcess("pack", root, item, build, stderr); err != nil {
+			return err
+		}
+	} else if build != "" {
+		return errors.New("--build requires a process section")
+	}
+	return buildBundledUI(root, item, stderr)
 }
 
 // packPackage 按忽略规则收集文件、写出确定性 zip 并回读校验。

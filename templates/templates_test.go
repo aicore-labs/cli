@@ -1,6 +1,8 @@
 package templates_test
 
 import (
+	"io/fs"
+	"path"
 	"strings"
 	"testing"
 
@@ -81,6 +83,25 @@ func TestProcessTemplatesDeclarePermissions(t *testing.T) {
 		if item.Permissions.Storage != manifest.StorageHost {
 			t.Fatalf("%s: permissions.storage = %q, want %q", name, item.Permissions.Storage, manifest.StorageHost)
 		}
+	}
+}
+
+func TestTemplatesShipNoShellScripts(t *testing.T) {
+	err := fs.WalkDir(templates.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		switch strings.ToLower(path.Ext(name)) {
+		case ".sh", ".ps1":
+			t.Errorf("template %s ships a shell script; build logic belongs in aiext", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk templates: %v", err)
 	}
 }
 

@@ -347,7 +347,7 @@ func TestCreateUIServerExtensionizes(t *testing.T) {
 	assertFileContains(t, filepath.Join(target, "README.md"), "--outDir=ui")
 	assertFileContains(t, filepath.Join(target, "README.md"), "aiext check")
 	assertFileContains(t, filepath.Join(target, ".extensionignore"), "src/")
-	if !strings.Contains(stdout, "npm run build") {
+	if !strings.Contains(stdout, "aiext pack") {
 		t.Fatalf("next steps do not build the UI: %q", stdout)
 	}
 

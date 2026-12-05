@@ -57,7 +57,8 @@ func resolveProcessCommand(item manifest.Manifest, root, override string) (comma
 	case manifest.RuntimeBinary:
 		binary := filepath.Join(root, filepath.FromSlash(expandPlatformEntry(process.Entry)))
 		if _, err := os.Stat(binary); err != nil {
-			return commandSpec{}, fmt.Errorf("no %s/%s binary at %s; build it first (see README.md)",
+			return commandSpec{}, fmt.Errorf(
+				"no %s/%s binary at %s; build it first with --build <command> (aiext dev also builds Go projects with go.mod + process/)",
 				runtime.GOOS, runtime.GOARCH, binary)
 		}
 		return commandSpec{path: binary, args: args}, nil

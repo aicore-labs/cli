@@ -2,7 +2,6 @@
 process/
 go.mod
 go.sum
-build.*
 node_modules/
 src/
 dist/
