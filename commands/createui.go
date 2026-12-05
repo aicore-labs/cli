@@ -14,8 +14,10 @@ import (
 	"strings"
 )
 
-// createVitePackage pins the scaffolder major so template layouts stay stable.
-const createVitePackage = "create-vite@7"
+// createVitePackage tracks the latest create-vite release. extensionizeUI
+// validates the generated layout, so a template change degrades to a clear
+// error or the stock create-vite page instead of a broken package.
+const createVitePackage = "create-vite@latest"
 
 // Test seams: tests replace the scaffolder, the template picker and the
 // terminal probe.
@@ -73,7 +75,7 @@ func promptTemplateSelection(out io.Writer, names []string) (string, error) {
 func scaffoldCreateVite(target, template string) error {
 	npx, err := exec.LookPath("npx")
 	if err != nil {
-		return errors.New("npx was not found: create-vite needs Node.js 20.19+ and npm on PATH")
+		return errors.New("npx was not found: aiext create runs create-vite@latest, which needs Node.js and npm on PATH")
 	}
 	directory := target
 	staging := ""
@@ -200,6 +202,9 @@ func extensionizeUI(target string, options createOptions) error {
 		return err
 	}
 	if err := writeDelegatedExtensionSample(target, devDependencies); err != nil {
+		return err
+	}
+	if err := writeFrameworkSample(target, document); err != nil {
 		return err
 	}
 	return writeDelegatedReadme(target, options)
@@ -398,6 +403,11 @@ The host only embeds the page when its origin matches ~ui.allowedOrigins~. Use
 ~ext.settings.get()~, ~ext.storage.get/set~ (needs ~permissions.storage: "host"~)
 and ~ext.onTheme(...)~; declare ~permissions.network~ for any external APIs.
 
+The generated page (~src/App.tsx~, ~src/App.jsx~ or ~src/App.vue~) is a working
+example: it connects, mirrors the host theme, keeps a counter in host storage
+and calls ~notify~ / ~window.popout~. ~permissions.notifications: true~ is
+already declared; ~window.popout~ is allowed unless you set ~ui.allowPopout: false~.
+
 ## Develop
 
 ~~~bash
@@ -454,6 +464,11 @@ const ext = await extension()
 The promise resolves after the ~ext/hello~ → ~host/init~ handshake. Use
 ~ext.settings.get()~, ~ext.storage.get/set~ (needs ~permissions.storage: "host"~)
 and ~ext.onTheme(...)~; declare ~permissions.network~ for any external APIs.
+
+The generated page (~src/App.tsx~, ~src/App.jsx~ or ~src/App.vue~) is a working
+example: it connects, mirrors the host theme, keeps a counter in host storage
+and calls ~notify~ / ~window.popout~. ~permissions.notifications: true~ is
+already declared; ~window.popout~ is allowed unless you set ~ui.allowPopout: false~.
 
 ## Develop
 

@@ -8,7 +8,8 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 ## 安装
 
 `aiext` 是 Go 单文件可执行程序。可以直接下载最新 Release 的预编译二进制，也可以用 Go
-从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
+从源码安装。运行时 `aiext create` 需要 Node.js 与 `npx`（通过 `npx` 运行
+`create-vite@latest`；Node 版本需满足 create-vite 的 `engines` 要求）。
 
 ### 预编译二进制
 
@@ -149,7 +150,7 @@ aiext create my-ext --template node --ui react-ts \
 模板（`templates/`）：`remote-ui`、`ui-server`、`node`、`python`、`go`。
 模板只提供 `manifest.json`、`.extensionignore` 与运行时文件；UI 工程一律由
 [`create-vite`](https://github.com/vitejs/vite/tree/main/packages/create-vite)
-生成（固定 `create-vite@7`，要求 Node.js 20.19+ 与 `npx`）。
+生成（使用 `create-vite@latest`，要求 `npx` 与满足其 `engines` 的 Node.js）。
 
 - `--id` 可省略：从目录名清洗得到（小写、非法字符换成 `-`）；无法得到合法 id 时
   必须显式传入。`--name` 默认取 `--id`。
@@ -173,6 +174,9 @@ aiext create my-ext --template node --ui react-ts \
     （保留 create-vite 原有的 `tsc`/`vue-tsc` 前置步骤；`node` 串联
     `build:process` 与 `build:ui`）；
   - 写入 `src/extension.ts`（JS 模板为 `src/extension.js`）包装 `connect()`；
+  - React / Vue 工程（按 `package.json` 依赖识别）用可运行的示例页覆盖
+    `src/App.tsx|jsx|vue`：连接状态、宿主主题、storage 计数、`notify` 与
+    `window.popout` / `dock`；其它框架保留 create-vite 默认页面；
   - 生成扩展专用的 `README.md` 与 `.extensionignore`。
 
 ### UI 约定

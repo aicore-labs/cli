@@ -84,6 +84,60 @@ func TestProcessTemplatesDeclarePermissions(t *testing.T) {
 	}
 }
 
+func TestSampleCoversReactAndVue(t *testing.T) {
+	cases := []struct {
+		framework string
+		language  string
+		page      string
+	}{
+		{"react", "ts", "src/App.tsx"},
+		{"react", "js", "src/App.jsx"},
+		{"vue", "ts", "src/App.vue"},
+		{"vue", "js", "src/App.vue"},
+	}
+	for _, testCase := range cases {
+		files, err := templates.Sample(testCase.framework, testCase.language)
+		if err != nil {
+			t.Fatalf("Sample(%q, %q): %v", testCase.framework, testCase.language, err)
+		}
+		page := files[testCase.page]
+		if strings.TrimSpace(page) == "" {
+			t.Fatalf("Sample(%q, %q) has no %s", testCase.framework, testCase.language, testCase.page)
+		}
+		if !strings.Contains(page, "extension()") {
+			t.Fatalf("Sample(%q, %q) page does not use extension()", testCase.framework, testCase.language)
+		}
+	}
+}
+
+func TestSampleRejectsUnknownFrameworkOrLanguage(t *testing.T) {
+	for _, testCase := range []struct{ framework, language string }{
+		{"svelte", "ts"},
+		{"react", "tsx"},
+		{"", ""},
+	} {
+		if _, err := templates.Sample(testCase.framework, testCase.language); err == nil {
+			t.Fatalf("Sample(%q, %q) succeeded, want error", testCase.framework, testCase.language)
+		}
+	}
+}
+
+func TestEveryTemplateAllowsNotifications(t *testing.T) {
+	for _, name := range templates.Names() {
+		raw, err := templates.Read(name, "manifest.json")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		item, err := manifest.Parse(substitute(raw))
+		if err != nil {
+			t.Fatalf("%s/manifest.json: %v", name, err)
+		}
+		if !item.Permissions.Notifications {
+			t.Fatalf("%s: permissions.notifications must be true for the page sample", name)
+		}
+	}
+}
+
 func TestReadRejectsPathTraversal(t *testing.T) {
 	cases := []struct {
 		name string

@@ -15,6 +15,7 @@
     "allowedOrigins": ["https://example.com"]
   },
   "permissions": {
-    "storage": "host"
+    "storage": "host",
+    "notifications": true
   }
 }

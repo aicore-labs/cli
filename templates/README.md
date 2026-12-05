@@ -18,7 +18,8 @@ create-vite.
 | `python` | `bundled` + `load=server` | Python (`>=3.10`) | `npm run build` | Python entry direct |
 | `go` | `bundled` + `load=server` | Go binary (`platforms`) | `npm run build` | `build.ps1` / `build.sh` |
 
-All five are `kind: "ui"`. `node`, `python` and `go` declare
+All five are `kind: "ui"` and declare `permissions.notifications: true` for the
+generated page sample. `node`, `python` and `go` also declare
 `permissions.agentTools: true`, `permissions.storage: "host"`, one `hello`
 `agent.tools` entry backed by a `process` handler, and a `GREETING` setting
 exported as `EXT_GREETING`.
@@ -45,11 +46,18 @@ All templates use the three placeholders in `manifest.json`.
 - Non-interactive mode requires both `--template` and `--ui`; create-vite runs
   with `--template` in a staging directory so it never prompts, and
   `package.json.name` is rewritten for the target.
-- `create-vite@7` is pinned; Node.js 20.19+ and `npx` are required.
+- `create-vite@latest` is used; `npx` and a Node.js version satisfying its
+  `engines` are required. If a new create-vite major changes the layout,
+  extensionize fails on a non-Vite build or leaves the stock page in place
+  instead of writing a broken package.
 - After scaffolding, aiext patches the Vite project into a packable extension:
   `@aicore-labs/ui-sdk` dependency, `base: './'` + `outDir: ui` build flags,
   `src/extension.ts|js` wrapper, `.extensionignore` entries and a generated
   README.
+- For React and Vue (detected from `package.json` dependencies), the
+  create-vite page is replaced by a working sample: connect status, host theme,
+  host storage counter, `notify` and `window.popout` / `dock`. Svelte, Solid,
+  Preact, Lit and vanilla keep the create-vite page.
 - Non-Vite templates are rejected and the half-created directory is removed.
 
 ## SDK source
@@ -110,6 +118,10 @@ aiext pack <dir>              # writes <dir>/dist/<id>-<version>.zip
    build output.
 3. `go test ./templates/...` parses every manifest and fails on a broken
    template; `go test ./...` creates each template end to end.
+
+Page samples live in `samples/<framework>-<language>/` (embedded by
+`samples.go`), deliberately outside `files/` so `Names()` only lists extension
+templates.
 
 A file whose name ends in `.tmpl` is written without that suffix, which is how
 `go` ships `go.mod.tmpl` and `process/main.go.tmpl`: a directory holding

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -104,6 +105,107 @@ func createViteReactTree() map[string]string {
 		".gitignore":        "node_modules\n",
 		"src/main.tsx":      "// create-vite entry\n",
 		"src/App.tsx":       "export default function App() { return null }\n",
+	}
+}
+
+// createViteReactJSTree mirrors the files a react (JavaScript) create-vite run
+// leaves behind: no TypeScript dependency, App.jsx instead of App.tsx.
+func createViteReactJSTree() map[string]string {
+	return map[string]string{
+		"package.json": `{
+  "name": "demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.4",
+    "vite": "^7.1.5"
+  }
+}
+`,
+		"index.html":     "<div id=\"root\">create-vite</div>\n",
+		"vite.config.js": "// create-vite config\nexport default {}\n",
+		"src/main.jsx":   "// create-vite entry\n",
+		"src/App.jsx":    "export default function App() { return null }\n",
+		"src/App.css":    "/* create-vite style */\n",
+	}
+}
+
+// createViteVueTree mirrors a vue-ts or vue create-vite run.
+func createViteVueTree(typescript bool) map[string]string {
+	build := "vite build"
+	devDependencies := `"@vitejs/plugin-vue": "^6.0.1",
+    "vite": "^7.1.5"`
+	if typescript {
+		build = "vue-tsc -b && vite build"
+		devDependencies = `"@vitejs/plugin-vue": "^6.0.1",
+    "@vue/tsconfig": "^0.8.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.5",
+    "vue-tsc": "^3.0.5"`
+	}
+	return map[string]string{
+		"package.json": fmt.Sprintf(`{
+  "name": "demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": %q
+  },
+  "dependencies": {
+    "vue": "^3.5.18"
+  },
+  "devDependencies": {
+    %s
+  }
+}
+`, build, devDependencies),
+		"index.html":                    "<div id=\"app\">create-vite</div>\n",
+		"vite.config.ts":                "// create-vite config\nexport default {}\n",
+		"tsconfig.json":                 "{}\n",
+		"tsconfig.app.json":             "{}\n",
+		"src/main.ts":                   "// create-vite entry\n",
+		"src/App.vue":                   "<template><div>create-vite</div></template>\n",
+		"src/style.css":                 "/* create-vite style */\n",
+		"src/components/HelloWorld.vue": "<template><h1>Hello</h1></template>\n",
+	}
+}
+
+// createViteSvelteTree is a Vite framework without a maintained page sample.
+func createViteSvelteTree() map[string]string {
+	return map[string]string{
+		"package.json": `{
+  "name": "demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.1.0",
+    "svelte": "^5.35.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.5"
+  }
+}
+`,
+		"index.html":     "<div id=\"app\">create-vite</div>\n",
+		"vite.config.ts": "// create-vite config\nexport default {}\n",
+		"src/main.ts":    "// create-vite entry\n",
+		"src/App.svelte": "<h1>create-vite</h1>\n",
 	}
 }
 
@@ -225,6 +327,95 @@ func TestCreateUIServerExtensionizes(t *testing.T) {
 	if _, err := manifest.Parse(data); err != nil {
 		t.Fatalf("generated manifest: %v", err)
 	}
+}
+
+func TestCreateSeedsReactPageSample(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+
+	app := filepath.Join(target, "src", "App.tsx")
+	assertFileContains(t, app, "extension()")
+	assertFileContains(t, app, "ext.storage.get('count')")
+	assertFileContains(t, app, ".notify({")
+	assertFileContains(t, app, "window.popout()")
+	assertFileContains(t, filepath.Join(target, "src", "App.css"), ".app-actions")
+	assertFileEquals(t, filepath.Join(target, "src", "main.tsx"), "// create-vite entry\n")
+}
+
+func TestCreateSeedsJavaScriptPageSample(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubUIScaffold(t, createViteReactJSTree())
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+
+	assertFileContains(t, filepath.Join(target, "src", "App.jsx"), "extension()")
+	assertFileExists(t, filepath.Join(target, "src", "extension.js"))
+	assertFileMissing(t, filepath.Join(target, "src", "App.tsx"))
+}
+
+func TestCreateSeedsVuePageSample(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		typescript bool
+		want       string
+	}{
+		{name: "typescript", typescript: true, want: `<script setup lang="ts">`},
+		{name: "javascript", typescript: false, want: "<script setup>"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := fakeSDKRoot(t)
+			stubInteractiveTerminal(t, true)
+			stubTemplateSelection(t, "ui-server")
+			stubUIScaffold(t, createViteVueTree(testCase.typescript))
+			target := filepath.Join(t.TempDir(), "app")
+
+			code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+				"--sdk", "local", "--sdk-root", root)
+			if code != ExitOK {
+				t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+			}
+
+			app := filepath.Join(target, "src", "App.vue")
+			assertFileContains(t, app, testCase.want)
+			assertFileContains(t, app, "onMounted")
+			assertFileContains(t, app, "storage.set('count'")
+			assertFileEquals(t, filepath.Join(target, "src", "main.ts"), "// create-vite entry\n")
+		})
+	}
+}
+
+func TestCreateLeavesUnknownFrameworkPageAlone(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, true)
+	stubTemplateSelection(t, "ui-server")
+	stubUIScaffold(t, createViteSvelteTree())
+	target := filepath.Join(t.TempDir(), "app")
+
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
+		"--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+
+	assertFileEquals(t, filepath.Join(target, "src", "App.svelte"), "<h1>create-vite</h1>\n")
+	assertFileMissing(t, filepath.Join(target, "src", "App.tsx"))
+	assertFileMissing(t, filepath.Join(target, "src", "App.vue"))
 }
 
 func TestCreateTSMergesProcessBuild(t *testing.T) {

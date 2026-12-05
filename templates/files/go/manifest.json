@@ -85,7 +85,8 @@
   },
   "permissions": {
     "agentTools": true,
-    "storage": "host"
+    "storage": "host",
+    "notifications": true
   },
   "settings": [
     {
