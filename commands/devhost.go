@@ -53,7 +53,11 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return err
+			entry := filepath.Join(root, filepath.FromSlash(expandPlatformEntry(item.Process.Entry)))
+			if !isWindowsBinaryLock(err) || !fileExists(entry) {
+				return err
+			}
+			fmt.Fprintf(stderr, "dev: process is locked by Agent Studio; continuing with the existing binary: %v\n", err)
 		}
 	}
 	if ctx.Err() != nil {
@@ -140,14 +144,19 @@ func runDevHost(options devOptions, stdout, stderr io.Writer) error {
 
 func buildProcessForDev(root string, item manifest.Manifest, override string, stderr io.Writer) error {
 	err := buildProcess("dev", root, item, override, stderr)
-	if err == nil || runtime.GOOS != "windows" {
-		return err
-	}
-	message := strings.ToLower(err.Error())
-	if !strings.Contains(message, "access is denied") && !strings.Contains(message, "being used by another process") {
+	if !isWindowsBinaryLock(err) {
 		return err
 	}
 	return fmt.Errorf("%w\nhint: stop the extension in Agent Studio before rebuilding; Windows locks the running binary", err)
+}
+
+func isWindowsBinaryLock(err error) bool {
+	if err == nil || runtime.GOOS != "windows" {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "access is denied") ||
+		strings.Contains(message, "being used by another process")
 }
 
 // ensureDevUI installs dependencies and creates the first packaged UI when it
@@ -221,7 +230,11 @@ func ensureDevURL(root string) (string, func(), error) {
 		return "", nil, errors.New("manifest has no ui section")
 	}
 	if existing, ok := ui["devUrl"].(string); ok && strings.TrimSpace(existing) != "" {
-		return existing, func() {}, nil
+		if existing != defaultDevURL {
+			return existing, func() {}, nil
+		}
+		// Clean up a stale default left by an interrupted earlier run.
+		return existing, func() { removeManifestDevURL(path) }, nil
 	}
 	ui["devUrl"] = defaultDevURL
 	if err := writeJSONDocument(path, document); err != nil {
@@ -229,6 +242,7 @@ func ensureDevURL(root string) (string, func(), error) {
 	}
 	written, err := os.ReadFile(path)
 	if err != nil {
+		_ = os.WriteFile(path, original, 0o644)
 		return "", nil, err
 	}
 	cleanup := func() {
@@ -240,21 +254,25 @@ func ensureDevURL(root string) (string, func(), error) {
 			_ = os.WriteFile(path, original, 0o644)
 			return
 		}
-		document, err := readJSONDocument(path)
-		if err != nil {
-			return
-		}
-		ui, _ := document["ui"].(map[string]any)
-		if ui == nil {
-			return
-		}
-		if _, ok := ui["devUrl"]; !ok {
-			return
-		}
-		delete(ui, "devUrl")
-		_ = writeJSONDocument(path, document)
+		removeManifestDevURL(path)
 	}
 	return defaultDevURL, cleanup, nil
+}
+
+func removeManifestDevURL(path string) {
+	document, err := readJSONDocument(path)
+	if err != nil {
+		return
+	}
+	ui, _ := document["ui"].(map[string]any)
+	if ui == nil {
+		return
+	}
+	if _, ok := ui["devUrl"]; !ok {
+		return
+	}
+	delete(ui, "devUrl")
+	_ = writeJSONDocument(path, document)
 }
 
 type devUIServer struct {
@@ -276,6 +294,9 @@ func startDevUIServer(ctx context.Context, root, devURL string, stderr io.Writer
 	}
 	if parsed.Scheme != "http" {
 		return nil, fmt.Errorf("aiext dev starts a local HTTP UI; ui.devUrl is %q", devURL)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	host := parsed.Hostname()
 	port := parsed.Port()

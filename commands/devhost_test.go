@@ -109,6 +109,35 @@ func TestEnsureDevURLKeepsExistingValue(t *testing.T) {
 	}
 }
 
+func TestEnsureDevURLCleansStaleDefault(t *testing.T) {
+	manifest := strings.Replace(devHostManifest,
+		`"ui": {"type": "bundled"`,
+		`"ui": {"devUrl": "`+defaultDevURL+`", "type": "bundled"`, 1)
+	directory := t.TempDir()
+	writeFiles(t, directory, map[string]string{"manifest.json": manifest})
+
+	devURL, cleanup, err := ensureDevURL(directory)
+	if err != nil {
+		t.Fatalf("ensureDevURL: %v", err)
+	}
+	if devURL != defaultDevURL {
+		t.Fatalf("devURL=%q, want %q", devURL, defaultDevURL)
+	}
+	cleanup()
+
+	document, err := readJSONDocument(filepath.Join(directory, "manifest.json"))
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	ui, _ := document["ui"].(map[string]any)
+	if _, ok := ui["devUrl"]; ok {
+		t.Fatalf("stale default devUrl was not removed")
+	}
+	if document["name"] != "Dev host" {
+		t.Fatalf("other manifest fields changed: %v", document["name"])
+	}
+}
+
 func TestEnsureDevUIRejectsPrebuiltOnlyPackage(t *testing.T) {
 	directory := t.TempDir()
 	writeFiles(t, directory, map[string]string{"manifest.json": devHostManifest})
