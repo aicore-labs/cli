@@ -85,9 +85,9 @@ Use the checkout you are working in:
 |---|---|
 | `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
 | `ui-server` | `npm install && npm run build`, then `aiext check .` |
-| `node` | `npm install && npm run build`, `aiext run . --method echo` |
-| `python` | `pip install -e …/sdks/py-sdk`, `npm install && npm run build`, `aiext run . --method echo` |
-| `go` | `npm install && npm run build`, `./build.ps1` or `./build.sh`, `aiext run . --method echo` |
+| `node` | `npm install && npm run build`, `aiext dev . --once --method echo` |
+| `python` | `pip install -e …/sdks/py-sdk`, `npm install && npm run build`, `aiext dev . --once --method echo` |
+| `go` | `npm install && npm run build`, `./build.ps1` or `./build.sh`, `aiext dev . --once --method echo` |
 
 For every bundled template, build the Vite app (`npm run build`) before
 `aiext check` / `aiext pack`; generated next steps already include it.

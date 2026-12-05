@@ -344,15 +344,15 @@ func writeDelegatedReadme(target string, options createOptions) error {
 	case "node":
 		processLayout = "- `process/` — Node bridge handlers, compiled to `process/dist/main.js` by `npm run build:process`\n"
 		processBuild = "`npm run build` compiles the process first, then the UI (`build:process` → `build:ui`)."
-		processSteps = "## Run the bridge\n\n~~~bash\naiext run . --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processSteps = "## Run the bridge\n\n~~~bash\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
 	case "python":
 		processLayout = "- `process/main.py` — Python bridge handlers (install the SDK as described in `process/SDK_LOCAL.md`)\n"
 		processBuild = "`npm run build` only builds the UI; the Python process runs from `process/main.py`."
-		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext run . --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processSteps = "## Run the bridge\n\n~~~bash\npip install -e <sdk-root>/py-sdk  # or add it to PYTHONPATH\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
 	case "go":
 		processLayout = "- `process/` + `build.ps1` / `build.sh` — Go bridge compiled to `bin/<os>/<arch>/extension<ext>`\n"
 		processBuild = "`npm run build` only builds the UI; run `./build.ps1` (Windows) or `./build.sh` for the Go process."
-		processSteps = "## Run the bridge\n\n~~~bash\n./build.ps1  # Windows, or ./build.sh\naiext run . --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
+		processSteps = "## Run the bridge\n\n~~~bash\n./build.ps1  # Windows, or ./build.sh\naiext dev . --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
 	}
 	content := strings.ReplaceAll(delegatedReadmeTemplate, "~", "`")
 	content = fmt.Sprintf(content, name, options.template, processLayout, processBuild, processSteps)
@@ -463,6 +463,10 @@ npm run dev
 
 Add ~ui.devUrl: "http://localhost:5173"~ to ~manifest.json~, install the
 folder as an unpacked extension, and remove ~ui.devUrl~ before packing.
+The host watches development folders automatically; there is no toggle.
+
+For the process, run ~aiext dev~ to keep it alive and restart on source changes,
+or ~aiext dev --once --method echo~ for a one-shot call.
 
 %s## Check and pack
 

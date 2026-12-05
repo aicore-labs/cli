@@ -10,7 +10,7 @@ import (
 // appVersion 可在发布构建时用 -ldflags "-X github.com/aicore-labs/cli/commands.appVersion=0.2.0" 覆盖。
 var appVersion = "dev"
 
-const usageVersion = "usage: aiext version [--json]"
+const usageVersion = "usage: aiext --version [--json]"
 
 type versionInfo struct {
 	Version   string `json:"version"`

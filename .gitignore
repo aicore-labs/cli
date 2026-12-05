@@ -2,7 +2,7 @@
 bin/
 *.exe
 
-# Local aiext outputs (pack / keygen defaults)
+# Local aiext outputs (pack / sign --init-key defaults)
 dist/
 keys/
 

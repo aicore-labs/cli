@@ -41,25 +41,15 @@ func TestRunHelpWritesUsageToStdout(t *testing.T) {
 	}
 }
 
-func TestHelpCommandWritesCommandFlags(t *testing.T) {
-	code, stdout, stderr := runCLI("help", "pack")
+func TestCommandHelpFlagWritesFlags(t *testing.T) {
+	code, _, stderr := runCLI("pack", "-h")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d, stderr=%s", code, ExitOK, stderr)
 	}
 	for _, want := range []string{"usage: aiext pack", "options:", "--sign"} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("stdout missing %q: %s", want, stdout)
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr missing %q: %s", want, stderr)
 		}
-	}
-}
-
-func TestHelpCommandRejectsUnknownCommand(t *testing.T) {
-	code, _, stderr := runCLI("help", "publish")
-	if code != ExitUsage {
-		t.Fatalf("exit=%d, want %d", code, ExitUsage)
-	}
-	if !strings.Contains(stderr, `unknown command "publish"`) {
-		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 
@@ -147,9 +137,9 @@ func TestSignRequiresCredentials(t *testing.T) {
 	}
 }
 
-func TestKeygenUsesDefaultOutput(t *testing.T) {
+func TestSignInitKeyUsesDefaultOutput(t *testing.T) {
 	t.Chdir(t.TempDir())
-	code, stdout, stderr := runCLI("keygen")
+	code, stdout, stderr := runCLI("sign", "--init-key")
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -162,18 +152,20 @@ func TestKeygenUsesDefaultOutput(t *testing.T) {
 	}
 }
 
-func TestVersionCommand(t *testing.T) {
-	code, stdout, stderr := runCLI("version")
+func TestRootVersionFlag(t *testing.T) {
+	code, stdout, stderr := runCLI("--version")
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
-	if !strings.Contains(stdout, "aiext ") || !strings.Contains(stdout, "go ") {
+	if !strings.Contains(stdout, "aiext ") {
 		t.Fatalf("unexpected stdout: %q", stdout)
 	}
+}
 
-	code, stdout, stderr = runCLI("version", "--json")
+func TestRootVersionJSON(t *testing.T) {
+	code, stdout, stderr := runCLI("--version", "--json")
 	if code != ExitOK {
-		t.Fatalf("version --json exit=%d stderr=%s", code, stderr)
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
 	var info struct {
 		Version string `json:"version"`
@@ -185,15 +177,5 @@ func TestVersionCommand(t *testing.T) {
 	}
 	if info.Version == "" || info.OS == "" || info.Arch == "" {
 		t.Fatalf("unexpected version info: %+v", info)
-	}
-}
-
-func TestRootVersionFlag(t *testing.T) {
-	code, stdout, stderr := runCLI("--version")
-	if code != ExitOK {
-		t.Fatalf("exit=%d stderr=%s", code, stderr)
-	}
-	if !strings.Contains(stdout, "aiext ") {
-		t.Fatalf("unexpected stdout: %q", stdout)
 	}
 }

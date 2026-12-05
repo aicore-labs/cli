@@ -7,17 +7,17 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 ## 安装
 
-`aiext` 是 Go 单文件可执行程序。可以直接下载 0.2.0 的预编译二进制，也可以用 Go
+`aiext` 是 Go 单文件可执行程序。可以直接下载最新 Release 的预编译二进制，也可以用 Go
 从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
 
 ### 预编译二进制
 
 从 [Releases](https://github.com/aicore-labs/cli/releases) 下载对应平台的
-`aiext_0.2.0_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
+`aiext_<version>_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
 
 ```bash
-chmod +x aiext_0.2.0_linux_amd64
-mv aiext_0.2.0_linux_amd64 ~/.local/bin/aiext
+chmod +x aiext_<version>_linux_amd64
+mv aiext_<version>_linux_amd64 ~/.local/bin/aiext
 ```
 
 macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine aiext`。
@@ -61,7 +61,7 @@ Move-Item aiext.exe "$env:USERPROFILE\bin\aiext.exe" -Force
 
 ```bash
 aiext --help
-aiext version
+aiext --version
 ```
 
 更新：下载新 Release，或 `git pull && go build -o aiext ./cmd/aiext`；用 `go install` 时
@@ -72,14 +72,11 @@ aiext version
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
 | `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--sdk auto\|local\|registry`、`--sdk-root` |
-| `run [dir]` | 本地拉起扩展进程：`initialize` → 可选调用 → `$/shutdown` | `--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty` |
+| `dev [dir]` | 开发调试：默认常驻进程并监听源码；`--once` 执行一次调用；`--list` 只列方法 | `--once`、`--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty`、`--watch`、`--build`、`--data-dir` |
 | `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
 | `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
 | `pack [dir]` | 校验后写出确定性 zip（默认 `<dir>/dist/<id>-<version>.zip`），并在写完回读校验 | `-o`、`--ignore`、`--sign`、`--json` |
-| `sign [dir\|zip]` | 为包写入 `signature.json`；zip 会解包重签名后重建 | `--key`、`--publisher`、`--key-id` |
-| `keygen [--out <file>]` | 生成 Ed25519 PKCS8 PEM 私钥（0600），并打印公钥 base64 | `--out`（默认 `keys/ed25519.pem`） |
-| `version` | 打印版本、Go 版本、OS/arch 与 commit | `--json` |
-| `help [command]` | 打印总帮助或某个命令的完整 flag 说明 | – |
+| `sign [dir\|zip]` | 为包写入 `signature.json`；`--init-key` 生成 Ed25519 私钥 | `--key`、`--publisher`、`--key-id`、`--init-key`、`--out` |
 
 所有 `[dir|zip]` 都可以省略，缺省为当前目录。
 
@@ -92,23 +89,19 @@ aiext version
 | `2` | 参数或用法错误（缺少参数、未知子命令、未知选项） |
 
 `check --json` 和 `pack --json` 只向 stdout 写入一份 JSON；人类可读进度与警告走
-stderr。`run` 的 stdout 是逐帧 JSONL，`--pretty` 只改变缩进。
+stderr。`dev` 的 stdout 是逐帧 JSONL，`--pretty` 只改变缩进。
 
-### 0.2 迁移
+### 命令迁移
 
-0.2 起旧命令契约不再兼容（扩展 wire protocol 仍是 as-ext v1，未改动）：
+旧命令已直接移除，不提供别名（扩展 wire protocol 仍是 as-ext v1，未改动）：
 
 | 旧 | 新 |
 |---|---|
-| `aiext validate <t>` | `aiext check <t>` |
-| `aiext inspect <t>` | `aiext check <t>` |
-| `aiext run --json` | `aiext run --pretty` |
-| `aiext create --sdk-source local` | `aiext create --sdk local` |
-| `aiext pack -o dist/x.zip` | `aiext pack`（默认包根 `dist/`）或继续显式传 `-o` |
-| `aiext pack --sign --key ...` | `aiext pack --sign` + `.aiext.json`/环境变量 |
-| `aiext keygen --out ...` | `aiext keygen`（默认 `keys/ed25519.pem`） |
-
-`aiext types` 的 flag 与输出格式保持不变。
+| `aiext run [dir] --method ...` | `aiext dev [dir] --once --method ...` |
+| `aiext run [dir] --list` | `aiext dev [dir] --list` |
+| `aiext keygen [--out ...]` | `aiext sign --init-key [--out ...]` |
+| `aiext version [--json]` | `aiext --version [--json]` |
+| `aiext help <command>` | `aiext <command> -h` |
 
 ## 配置
 
@@ -190,8 +183,10 @@ aiext create my-ext --template node --ui react-ts \
   origin，zip 里只打 `manifest.json`。
 - 顺序：先 `npm install && npm run build`，再 `aiext check` / `aiext pack`；
   `ui.entry` 必须在打包前存在。
-- 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
+- UI 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
   （如 `http://localhost:5173`），打包前移除。
+- 进程开发：`aiext dev` 常驻运行并监听源码；`aiext dev --once` 用于一次性调用。
+- 开发目录由宿主自动监听，不再需要手动开关。
 - 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
   SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
   `permissions.network`。
@@ -201,14 +196,18 @@ aiext create my-ext --template node --ui react-ts \
 `create` 的退出码：非交互终端缺少 `--template`/`--ui`、非法 `--template`/`--sdk` 为
 `2`；id 非法、目标目录非空、SDK 缺失、create-vite 失败或产物不是 Vite 工程为 `1`。
 
-## run
+## dev
 
 ```bash
-aiext run [dir] [--list] [--method echo] [--params '{"value":"hi"}'] \
-  [--params-file params.json] [--timeout 10s] [--command "python main.py"] [--pretty]
+aiext dev [dir] [--once] [--list] [--method echo] [--params '{"value":"hi"}'] \
+  [--params-file params.json] [--timeout 10s] [--command "python main.py"] \
+  [--pretty] [--watch] [--build "npm run build:process"] [--data-dir .aiext/data]
 ```
 
-`run` 不依赖宿主，直接按清单拉起进程：
+`dev` 不依赖宿主，直接按清单拉起进程。默认是常驻开发循环：发送 `initialize`
+后持续输出帧，监听 `manifest.json` 与进程源码，变化后重启；`--once` 退化为
+一次性的 `initialize → 可选调用 → $/shutdown`。调试时请在宿主里停用同一扩展，
+避免宿主自动启动的进程与 `dev` 启动的进程同时消费桥接。
 
 | `runtime.kind` | 命令 |
 |---|---|
@@ -219,13 +218,21 @@ aiext run [dir] [--list] [--method echo] [--params '{"value":"hi"}'] \
 | 任意 | `--command` 覆盖（支持引号，例如 `--command "python main.py"`） |
 
 - `--list`：只读取清单并列出 `process.bridge.methods`，不启动进程。
+- `--once`：一次性执行；`--method`、`--params`、`--params-file`、`--timeout`
+  只在这个模式下生效。`--method` 必须配合 `--once`。
 - `--params-file`：从文件读取 JSON；传 `-` 从 stdin 读取。不能与 `--params` 同时使用。
 - `--pretty`：缩进每一帧 JSON；默认输出紧凑 JSONL。
+- `--watch`：默认开启；监听清单、`package.json`/`go.mod` 等根文件与 `process/`
+  源码，忽略 `node_modules`、`dist`、`build`、`bin`、`__pycache__`、`.venv` 等；
+  传 `--watch=false` 关闭。
+- `--build`：启动前和每次重启前执行的命令。非 binary 运行时构建失败会保留当前
+  进程；binary 在 Windows 下会先停进程再构建，避免可执行文件被占用。
+- `--data-dir`：持久化数据目录；缺省使用临时目录并在退出时删除。
 - 环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/
-  DATA`（临时数据目录）与 `AGENT_STUDIO_EXTENSION_TOKEN`（随机 hex）。工作目录为
+  DATA` 与 `AGENT_STUDIO_EXTENSION_TOKEN`（每次启动随机 hex）。工作目录为
   `process.cwd` 或包根。
 
-流程与输出：
+一次性流程：
 
 1. 发送 `initialize` 通知；
 2. 有 `--method` 时发送 `id=1` 请求，逐帧打印；收到应答即返回，应答带 `error`
@@ -233,10 +240,7 @@ aiext run [dir] [--list] [--method echo] [--params '{"value":"hi"}'] \
 3. 发送 `$/shutdown`、关闭 stdin，最多等 5 秒，超时结束整个进程树；
 4. `--timeout` 内没有任何应答则退出码 `1`。
 
-> Python SDK 的读取端是 `BufferedReader.read(64 KiB)`，只有读满或 EOF 才返回。
-> 因此 500 ms 内没有应答时，`run` 会先发送 `$/shutdown` 并关闭 stdin 来“冲刷”
-> 输入；三个 SDK 在 `$/shutdown` 时都会先等正在执行的调用结束，应答仍会到达。
-> Node/Go 进程即时应答，不会走到这个分支。
+常驻流程按 `Ctrl+C` 结束：先发 `$/shutdown`，等待进程退出，超时后结束整个进程树。
 
 ## check
 
@@ -349,9 +353,9 @@ aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]
 1. 生成密钥（默认 `keys/ed25519.pem`，拒绝覆盖已存在的文件）：
 
    ```bash
-   aiext keygen
+   aiext sign --init-key
    # 或指定路径
-   aiext keygen --out keys/acme.pem
+   aiext sign --init-key --out keys/acme.pem
    # public key (base64): ...
    ```
 
@@ -386,16 +390,15 @@ aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]
 
    目录里已有旧 `signature.json` 却没有加 `--sign` 时，`pack` 会在 stderr 给出警告。
 
-## version 与 help
+## 全局选项
 
 ```bash
-aiext version
-aiext version --json
-aiext help pack
+aiext --version
+aiext --version --json
 aiext pack -h
 ```
 
-`version` 读取 `debug.ReadBuildInfo()`：`go install` 安装时显示模块版本，本地
+`--version` 读取 `debug.ReadBuildInfo()`：`go install` 安装时显示模块版本，本地
 构建显示 `dev`，并附带 Go 版本、OS/arch 与可用的 git commit。
 
 ## 测试

@@ -10,26 +10,6 @@ import (
 	"time"
 )
 
-// repositoryRoot 从测试目录向上查找包含本模块声明的仓库根目录。
-func repositoryRoot(t *testing.T) string {
-	t.Helper()
-	directory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		data, err := os.ReadFile(filepath.Join(directory, "go.mod"))
-		if err == nil && strings.Contains(string(data), "module github.com/aicore-labs/cli") {
-			return directory
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			t.Fatal("cannot locate the repository root containing go.mod")
-		}
-		directory = parent
-	}
-}
-
 const pythonProcessManifest = `{
   "schemaVersion": 1,
   "kind": "ui",
@@ -66,7 +46,7 @@ if __name__ == "__main__":
     serve.run()
 `
 
-// requirePython 跳过没有可用解释器的环境；首个候选与 run 的解析顺序一致。
+// requirePython 跳过没有可用解释器的环境；首个候选与 dev 的解析顺序一致。
 func requirePython(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"python", "py"} {
@@ -75,21 +55,20 @@ func requirePython(t *testing.T) {
 			continue
 		}
 		if err := exec.Command(path, "-c", "pass").Run(); err != nil {
-			t.Skipf("%s at %s is not runnable (%v); skipping process run tests", name, path, err)
+			t.Skipf("%s at %s is not runnable (%v); skipping process dev tests", name, path, err)
 		}
 		return
 	}
-	t.Skip("no python interpreter on PATH; skipping process run tests")
+	t.Skip("no python interpreter on PATH; skipping process dev tests")
 }
 
-// writePythonProcess 生成一个可直接 run 的最小编译进程包，并让 SDK 通过 PYTHONPATH 可见。
+// writePythonProcess 生成一个可直接 dev 的最小编译进程包，并让 SDK 通过 PYTHONPATH 可见。
 func writePythonProcess(t *testing.T) string {
 	t.Helper()
 	requirePython(t)
-	sdkRoot := filepath.Join(repositoryRoot(t), "sdks")
-	layout, err := layoutAt(sdkRoot)
+	layout, err := resolveSDKLayout("")
 	if err != nil {
-		t.Skipf("python SDK checkout not found under %s; clone py-sdk into sdks/ to run process tests", sdkRoot)
+		t.Skipf("SDK checkout not found; clone py-sdk into sdks/ to run dev process tests: %v", err)
 	}
 	pythonDir := layout.pythonDir()
 	path := pythonDir
@@ -106,9 +85,9 @@ func writePythonProcess(t *testing.T) string {
 	return directory
 }
 
-func TestRunEchoPrintsResult(t *testing.T) {
+func TestDevEchoPrintsResult(t *testing.T) {
 	directory := writePythonProcess(t)
-	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--params", `{"value":"hi"}`)
+	code, stdout, stderr := runCLI("dev", directory, "--once", "--method", "echo", "--params", `{"value":"hi"}`)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -117,9 +96,9 @@ func TestRunEchoPrintsResult(t *testing.T) {
 	}
 }
 
-func TestRunPrettyPrintsIndentedFrames(t *testing.T) {
+func TestDevPrettyPrintsIndentedFrames(t *testing.T) {
 	directory := writePythonProcess(t)
-	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--pretty")
+	code, stdout, stderr := runCLI("dev", directory, "--once", "--method", "echo", "--pretty")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -128,7 +107,7 @@ func TestRunPrettyPrintsIndentedFrames(t *testing.T) {
 	}
 }
 
-func TestRunListPrintsBridgeMethods(t *testing.T) {
+func TestDevListPrintsBridgeMethods(t *testing.T) {
 	directory := t.TempDir()
 	writeFiles(t, directory, map[string]string{
 		"manifest.json": pythonProcessManifest,
@@ -136,7 +115,7 @@ func TestRunListPrintsBridgeMethods(t *testing.T) {
 		"main.py":       "print('x')\n",
 	})
 
-	code, stdout, stderr := runCLI("run", directory, "--list")
+	code, stdout, stderr := runCLI("dev", directory, "--list")
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -147,7 +126,7 @@ func TestRunListPrintsBridgeMethods(t *testing.T) {
 	}
 }
 
-func TestRunListDefaultsToCurrentDirectory(t *testing.T) {
+func TestDevListDefaultsToCurrentDirectory(t *testing.T) {
 	directory := t.TempDir()
 	writeFiles(t, directory, map[string]string{
 		"manifest.json": pythonProcessManifest,
@@ -156,7 +135,7 @@ func TestRunListDefaultsToCurrentDirectory(t *testing.T) {
 	})
 	t.Chdir(directory)
 
-	code, stdout, stderr := runCLI("run", "--list")
+	code, stdout, stderr := runCLI("dev", "--list")
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -165,13 +144,13 @@ func TestRunListDefaultsToCurrentDirectory(t *testing.T) {
 	}
 }
 
-func TestRunParamsFile(t *testing.T) {
+func TestDevParamsFile(t *testing.T) {
 	directory := writePythonProcess(t)
 	params := filepath.Join(t.TempDir(), "params.json")
 	if err := os.WriteFile(params, []byte(`{"value":"from-file"}`), 0o644); err != nil {
 		t.Fatalf("write params: %v", err)
 	}
-	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--params-file", params)
+	code, stdout, stderr := runCLI("dev", directory, "--once", "--method", "echo", "--params-file", params)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -180,9 +159,9 @@ func TestRunParamsFile(t *testing.T) {
 	}
 }
 
-func TestRunRejectsConflictingParamsFlags(t *testing.T) {
-	directory := writePythonProcess(t)
-	code, _, stderr := runCLI("run", directory, "--method", "echo",
+func TestDevRejectsConflictingParamsFlags(t *testing.T) {
+	directory := t.TempDir()
+	code, _, stderr := runCLI("dev", directory, "--once", "--method", "echo",
 		"--params", `{"a":1}`, "--params-file", "params.json")
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
@@ -192,20 +171,30 @@ func TestRunRejectsConflictingParamsFlags(t *testing.T) {
 	}
 }
 
-func TestRunRejectsListWithMethod(t *testing.T) {
-	directory := writePythonProcess(t)
-	code, _, stderr := runCLI("run", directory, "--list", "--method", "echo")
+func TestDevRejectsListWithMethod(t *testing.T) {
+	directory := t.TempDir()
+	code, _, stderr := runCLI("dev", directory, "--list", "--method", "echo")
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
-	if !strings.Contains(stderr, "mutually exclusive") {
+	if !strings.Contains(stderr, "cannot be combined") {
 		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 
-func TestRunUnknownMethodExitsOne(t *testing.T) {
+func TestDevRejectsMethodWithoutOnce(t *testing.T) {
+	code, _, stderr := runCLI("dev", t.TempDir(), "--method", "echo")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "--method requires --once") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+}
+
+func TestDevUnknownMethodExitsOne(t *testing.T) {
 	directory := writePythonProcess(t)
-	code, stdout, stderr := runCLI("run", directory, "--method", "missing")
+	code, stdout, stderr := runCLI("dev", directory, "--once", "--method", "missing")
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -217,10 +206,10 @@ func TestRunUnknownMethodExitsOne(t *testing.T) {
 	}
 }
 
-func TestRunTimeoutExitsOne(t *testing.T) {
+func TestDevTimeoutExitsOne(t *testing.T) {
 	directory := writePythonProcess(t)
 	start := time.Now()
-	code, _, stderr := runCLI("run", directory, "--method", "hang", "--timeout", "400ms")
+	code, _, stderr := runCLI("dev", directory, "--once", "--method", "hang", "--timeout", "400ms")
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -232,7 +221,7 @@ func TestRunTimeoutExitsOne(t *testing.T) {
 	}
 }
 
-func TestRunRequiresProcessSection(t *testing.T) {
+func TestDevRequiresProcessSection(t *testing.T) {
 	directory := t.TempDir()
 	writeFiles(t, directory, map[string]string{
 		"manifest.json": `{
@@ -246,7 +235,7 @@ func TestRunRequiresProcessSection(t *testing.T) {
   "permissions": {"storage": "host"}
 }`,
 	})
-	code, _, stderr := runCLI("run", directory, "--method", "echo")
+	code, _, stderr := runCLI("dev", directory, "--once", "--method", "echo")
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -255,8 +244,8 @@ func TestRunRequiresProcessSection(t *testing.T) {
 	}
 }
 
-func TestRunRejectsInvalidParamsJSON(t *testing.T) {
-	code, _, stderr := runCLI("run", t.TempDir(), "--method", "echo", "--params", "{not json}")
+func TestDevRejectsInvalidParamsJSON(t *testing.T) {
+	code, _, stderr := runCLI("dev", t.TempDir(), "--once", "--method", "echo", "--params", "{not json}")
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
@@ -265,7 +254,7 @@ func TestRunRejectsInvalidParamsJSON(t *testing.T) {
 	}
 }
 
-func TestRunRejectsMissingBinary(t *testing.T) {
+func TestDevRejectsMissingBinary(t *testing.T) {
 	directory := t.TempDir()
 	writeFiles(t, directory, map[string]string{
 		"manifest.json": `{
@@ -283,7 +272,7 @@ func TestRunRejectsMissingBinary(t *testing.T) {
 }`,
 		"ui/index.html": "<html></html>",
 	})
-	code, _, stderr := runCLI("run", directory, "--method", "echo")
+	code, _, stderr := runCLI("dev", directory, "--once", "--method", "echo")
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}

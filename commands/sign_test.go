@@ -17,10 +17,10 @@ import (
 	"github.com/aicore-labs/ext/signature"
 )
 
-func TestKeygenWritesParseablePKCS8Key(t *testing.T) {
+func TestSignInitKeyWritesParseablePKCS8Key(t *testing.T) {
 	keyPath := filepath.Join(t.TempDir(), "signing.pem")
 
-	code, stdout, stderr := runCLI("keygen", "--out", keyPath)
+	code, stdout, stderr := runCLI("sign", "--init-key", "--out", keyPath)
 	if code != ExitOK {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -57,13 +57,13 @@ func TestKeygenWritesParseablePKCS8Key(t *testing.T) {
 	}
 }
 
-func TestKeygenRefusesToOverwriteExistingKey(t *testing.T) {
+func TestSignInitKeyRefusesToOverwriteExistingKey(t *testing.T) {
 	keyPath := filepath.Join(t.TempDir(), "signing.pem")
 	if err := os.WriteFile(keyPath, []byte("existing"), 0o600); err != nil {
 		t.Fatalf("seed key file: %v", err)
 	}
 
-	code, _, stderr := runCLI("keygen", "--out", keyPath)
+	code, _, stderr := runCLI("sign", "--init-key", "--out", keyPath)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -76,6 +76,34 @@ func TestKeygenRefusesToOverwriteExistingKey(t *testing.T) {
 	}
 	if string(content) != "existing" {
 		t.Fatalf("existing key was modified: %q", string(content))
+	}
+}
+
+func TestSignInitKeyRejectsTargetAndSigningFlags(t *testing.T) {
+	code, _, stderr := runCLI("sign", "--init-key", t.TempDir())
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "--init-key accepts no target") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+
+	code, _, stderr = runCLI("sign", "--init-key", "--publisher", "acme")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "cannot be combined") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+}
+
+func TestSignOutRequiresInitKey(t *testing.T) {
+	code, _, stderr := runCLI("sign", t.TempDir(), "--out", filepath.Join(t.TempDir(), "key.pem"))
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "--out requires --init-key") {
+		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 

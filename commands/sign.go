@@ -2,6 +2,7 @@ package cli
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -14,13 +15,16 @@ import (
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usageSign = "usage: aiext sign [<dir|zip>] [--key <pem>] [--publisher <id>] [--key-id <id>]"
+const usageSign = "usage: aiext sign [<dir|zip>] [--key <pem>] [--publisher <id>] [--key-id <id>]\n" +
+	"       aiext sign --init-key [--out <file>]"
 
 func runSign(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("sign", usageSign, stderr)
 	keyPath := set.String("key", "", "Ed25519 private key PEM (overrides config)")
 	publisher := set.String("publisher", "", "publisher id (overrides config)")
 	keyID := set.String("key-id", "", "publisher key id (overrides config)")
+	initKey := set.Bool("init-key", false, "generate a new Ed25519 private key and exit")
+	keyOut := set.String("out", "", "private key path for --init-key (default keys/ed25519.pem)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
@@ -28,6 +32,29 @@ func runSign(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(positionals) > 1 {
 		return usageErrorf(set, stderr, "sign accepts at most one <dir|zip> argument")
+	}
+	if *initKey {
+		if len(positionals) != 0 {
+			return usageErrorf(set, stderr, "--init-key accepts no target argument")
+		}
+		if *keyPath != "" || *publisher != "" || *keyID != "" {
+			return usageErrorf(set, stderr, "--init-key cannot be combined with --key, --publisher or --key-id")
+		}
+		if *keyOut == "" {
+			*keyOut = defaultKeyPath
+		}
+		publicKey, err := writeKeyPair(*keyOut)
+		if err != nil {
+			return failf(stderr, "%v", err)
+		}
+		encoded := base64.StdEncoding.EncodeToString(publicKey)
+		fmt.Fprintf(stdout, "wrote %s (Ed25519 PKCS8 PEM, mode 0600)\n", *keyOut)
+		fmt.Fprintf(stdout, "public key (base64): %s\n", encoded)
+		fmt.Fprintf(stdout, "trust list entry: SignatureKeys[\"<publisher>\"] = %q\n", encoded)
+		return ExitOK
+	}
+	if *keyOut != "" {
+		return usageErrorf(set, stderr, "--out requires --init-key")
 	}
 	target := targetOrDefault(firstPositional(positionals))
 

@@ -290,7 +290,7 @@ func printNextSteps(out io.Writer, options createOptions) {
 
 func nextSteps(options createOptions) []string {
 	root := options.dir
-	runEcho := fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
+	runEcho := fmt.Sprintf("aiext dev %s --once --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
 
 	steps := map[string][]string{
 		"remote-ui": {
