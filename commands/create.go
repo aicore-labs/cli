@@ -14,63 +14,96 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageCreate = "usage: aiext create <dir> --id <id> [--name <name>] " +
-	"[--version 0.1.0] [--sdk-source local|registry] [--sdk-root <path>]"
+const usageCreate = "usage: aiext create [<dir>] [--id <id>] [--name <name>] [--version 0.1.0] " +
+	"[--template remote-ui|ui-server|node|python|go] [--ui <create-vite-template>] " +
+	"[--sdk auto|local|registry] [--sdk-root <path>]"
 
 // extensionIDPattern 与 backend manifest 的 id 规则保持一致，只用于提前报错。
 var extensionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 // createOptions 是 create 子命令的输入。
 type createOptions struct {
-	template  string
-	dir       string
-	id        string
-	name      string
-	version   string
-	sdkSource string
-	sdkRoot   string
+	template   string
+	uiTemplate string
+	dir        string
+	id         string
+	name       string
+	version    string
+	sdkSource  string
+	sdkRoot    string
 }
 
 func runCreate(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("create", usageCreate, stderr)
-	id := set.String("id", "", "extension id, e.g. com.example.hello")
+	idFlag := set.String("id", "", "extension id, e.g. com.example.hello (defaults to the directory name)")
 	name := set.String("name", "", "display name (defaults to the id)")
 	version := set.String("version", "0.1.0", "extension version (SemVer)")
-	sdkSource := set.String("sdk-source", sdkSourceRegistry, "registry (published packages) or local (SDK checkouts)")
-	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk (local source)")
+	templateFlag := set.String("template", "", "extension template: remote-ui, ui-server, node, python or go")
+	uiTemplate := set.String("ui", "", "create-vite template, e.g. react-ts (needed for non-interactive runs)")
+	sdkSource := set.String("sdk", "", "auto (detect local SDK checkouts), local or registry")
+	sdkRoot := set.String("sdk-root", "", "checkout root containing go-sdk, node-sdk, py-sdk and ui-sdk")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "create requires exactly one argument: <dir>")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "create accepts at most one <dir> argument")
 	}
-	if *id == "" {
-		return usageErrorf(set, stderr, "--id <id> is required")
+	target := targetOrDefault(firstPositional(positionals))
+
+	id := strings.TrimSpace(*idFlag)
+	if id == "" {
+		id = deriveExtensionID(target)
+		if id == "" {
+			return usageErrorf(set, stderr, "cannot derive a valid id from %q; pass --id <id>", target)
+		}
 	}
-	if *sdkSource != sdkSourceLocal && *sdkSource != sdkSourceRegistry {
-		return usageErrorf(set, stderr, "--sdk-source must be %q or %q, got %q", sdkSourceLocal, sdkSourceRegistry, *sdkSource)
+	if !extensionIDPattern.MatchString(id) {
+		return failf(stderr, "invalid extension id %q: must match %s", id, extensionIDPattern.String())
 	}
-	if !extensionIDPattern.MatchString(*id) {
-		return failf(stderr, "invalid extension id %q: must match %s", *id, extensionIDPattern.String())
+
+	interactive := uiTerminalFunc()
+	templateName := strings.TrimSpace(*templateFlag)
+	ui := strings.TrimSpace(*uiTemplate)
+	if !interactive && (templateName == "" || ui == "") {
+		return usageErrorf(set, stderr, "create needs --template and --ui in a non-interactive terminal")
 	}
-	if !uiTerminalFunc() {
-		return usageErrorf(set, stderr, "create is interactive: run it in a terminal to pick the template and UI framework")
+	if templateName != "" {
+		if !templateAllowed(templateName) {
+			return usageErrorf(set, stderr, "--template must be one of %s, got %q",
+				strings.Join(templates.Names(), ", "), templateName)
+		}
+	} else {
+		var err error
+		templateName, err = selectTemplateFunc(stdout, templates.Names())
+		if err != nil {
+			return failf(stderr, "%v", err)
+		}
 	}
-	template, err := selectTemplateFunc(stdout, templates.Names())
+
+	source, root, err := resolveCreateSDKSource(target, *sdkSource, *sdkRoot)
+	if errors.Is(err, errInvalidSDKSource) {
+		return usageErrorf(set, stderr, "%v", err)
+	}
 	if err != nil {
 		return failf(stderr, "%v", err)
 	}
+	if source == sdkSourceRegistry {
+		fmt.Fprintln(stderr, "sdk source: registry (published packages)")
+	} else {
+		fmt.Fprintf(stderr, "sdk source: local (%s)\n", root)
+	}
 
 	options := createOptions{
-		template:  template,
-		dir:       positionals[0],
-		id:        *id,
-		name:      *name,
-		version:   *version,
-		sdkSource: *sdkSource,
-		sdkRoot:   *sdkRoot,
+		template:   templateName,
+		uiTemplate: ui,
+		dir:        target,
+		id:         id,
+		name:       *name,
+		version:    *version,
+		sdkSource:  source,
+		sdkRoot:    root,
 	}
 	if options.name == "" {
 		options.name = options.id
@@ -79,6 +112,38 @@ func runCreate(args []string, stdout, stderr io.Writer) int {
 		return failf(stderr, "%v", err)
 	}
 	return ExitOK
+}
+
+func templateAllowed(name string) bool {
+	for _, candidate := range templates.Names() {
+		if candidate == name {
+			return true
+		}
+	}
+	return false
+}
+
+// deriveExtensionID 从目录名清洗出一个合法 id；目录名不可用时返回空串。
+func deriveExtensionID(target string) string {
+	absolute, err := filepath.Abs(target)
+	if err != nil {
+		return ""
+	}
+	base := strings.ToLower(filepath.Base(absolute))
+	var builder strings.Builder
+	for _, char := range base {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '.', char == '_', char == '-':
+			builder.WriteRune(char)
+		default:
+			builder.WriteByte('-')
+		}
+	}
+	value := strings.Trim(builder.String(), ".-_")
+	if !extensionIDPattern.MatchString(value) {
+		return ""
+	}
+	return value
 }
 
 // createExtension 复制模板、替换占位符、按 SDK 来源改写依赖并校验收尾清单。
@@ -93,7 +158,7 @@ func createExtension(options createOptions, stdout, stderr io.Writer) error {
 	}
 
 	values := map[string]string{"{{ID}}": options.id, "{{NAME}}": options.name, "{{VERSION}}": options.version}
-	if err := uiScaffoldFunc(target); err != nil {
+	if err := uiScaffoldFunc(target, options.uiTemplate); err != nil {
 		return discardOnFailure(target, created, err)
 	}
 	if err := writeTemplate(target, options.template, values); err != nil {
@@ -225,40 +290,39 @@ func printNextSteps(out io.Writer, options createOptions) {
 
 func nextSteps(options createOptions) []string {
 	root := options.dir
-	archive := fmt.Sprintf("dist/%s-%s.zip", options.id, options.version)
 	runEcho := fmt.Sprintf("aiext run %s --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"", root)
 
 	steps := map[string][]string{
 		"remote-ui": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
 			fmt.Sprintf("deploy %s/ui to the HTTPS origin in ui.url and keep ui.allowedOrigins in sync", root),
-			fmt.Sprintf("aiext validate %s", root),
-			fmt.Sprintf("aiext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext check %s", root),
+			fmt.Sprintf("aiext pack %s", root),
 		},
 		"ui-server": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
-			fmt.Sprintf("aiext validate %s", root),
-			fmt.Sprintf("aiext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext check %s", root),
+			fmt.Sprintf("aiext pack %s", root),
 		},
 		"node": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
 			runEcho,
-			fmt.Sprintf("aiext validate %s", root),
-			fmt.Sprintf("aiext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext check %s", root),
+			fmt.Sprintf("aiext pack %s", root),
 		},
 		"python": {
 			fmt.Sprintf("cd %s && pip install -e <sdk-root>/py-sdk (see process/SDK_LOCAL.md)", root),
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
 			runEcho,
-			fmt.Sprintf("aiext validate %s", root),
-			fmt.Sprintf("aiext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext check %s", root),
+			fmt.Sprintf("aiext pack %s", root),
 		},
 		"go": {
 			fmt.Sprintf("cd %s && npm install && npm run build", root),
 			fmt.Sprintf("cd %s && ./build.ps1 (Windows) or ./build.sh", root),
 			runEcho,
-			fmt.Sprintf("aiext validate %s", root),
-			fmt.Sprintf("aiext pack %s -o %s", root, archive),
+			fmt.Sprintf("aiext check %s", root),
+			fmt.Sprintf("aiext pack %s", root),
 		},
 	}
 	return steps[options.template]

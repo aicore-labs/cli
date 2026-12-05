@@ -11,7 +11,11 @@ import (
 func newFlagSet(name, usage string, stderr io.Writer) *flag.FlagSet {
 	set := flag.NewFlagSet(name, flag.ContinueOnError)
 	set.SetOutput(stderr)
-	set.Usage = func() { fmt.Fprintln(stderr, usage) }
+	set.Usage = func() {
+		fmt.Fprintln(stderr, usage)
+		fmt.Fprintln(stderr, "\noptions:")
+		set.PrintDefaults()
+	}
 	return set
 }
 

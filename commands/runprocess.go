@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"time"
 
@@ -18,8 +19,8 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageRunCommand = "usage: aiext run <dir> [--method <name>] [--params <json>] " +
-	"[--timeout 10s] [--command <override>] [--json]"
+const usageRunCommand = "usage: aiext run [<dir>] [--list] [--method <name>] " +
+	"[--params <json>|--params-file <path|->] [--timeout 10s] [--command <override>] [--pretty]"
 
 const (
 	runRequestID       = 1
@@ -40,11 +41,12 @@ var errRunTimeout = errors.New("timed out waiting for the process reply")
 // runOptions 是 run 子命令的输入。
 type runOptions struct {
 	dir     string
+	list    bool
 	method  string
 	params  string
 	timeout time.Duration
 	command string
-	jsonOut bool
+	pretty  bool
 }
 
 // rpcReply 只保留判断应答所需的字段。
@@ -60,38 +62,82 @@ type rpcError struct {
 
 func runExtension(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("run", usageRunCommand, stderr)
+	list := set.Bool("list", false, "list bridge methods without starting the process")
 	method := set.String("method", "", "bridge method to call after initialize")
 	params := set.String("params", "", "JSON params for --method (defaults to {})")
+	paramsFile := set.String("params-file", "", "read JSON params from a file, or - for stdin")
 	timeout := set.Duration("timeout", 10*time.Second, "how long to wait for the reply")
 	command := set.String("command", "", "override the resolved process command")
-	jsonOutput := set.Bool("json", false, "pretty-print every frame")
+	pretty := set.Bool("pretty", false, "indent JSON frames for humans")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "run requires exactly one <dir> argument")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "run accepts at most one <dir> argument")
 	}
-	if *params != "" && !json.Valid([]byte(*params)) {
-		return usageErrorf(set, stderr, "--params must be valid JSON")
+	if *list && *method != "" {
+		return usageErrorf(set, stderr, "--list and --method are mutually exclusive")
+	}
+	if *params != "" && *paramsFile != "" {
+		return usageErrorf(set, stderr, "--params and --params-file are mutually exclusive")
+	}
+	paramsJSON := ""
+	if !*list {
+		var err error
+		paramsJSON, err = readRunParams(*params, *paramsFile)
+		if errors.Is(err, errInvalidRunParams) {
+			return usageErrorf(set, stderr, "%v", err)
+		}
+		if err != nil {
+			return failf(stderr, "%v", err)
+		}
 	}
 	if *timeout <= 0 {
 		return usageErrorf(set, stderr, "--timeout must be positive")
 	}
 
 	options := runOptions{
-		dir:     positionals[0],
+		dir:     targetOrDefault(firstPositional(positionals)),
+		list:    *list,
 		method:  *method,
-		params:  *params,
+		params:  paramsJSON,
 		timeout: *timeout,
 		command: *command,
-		jsonOut: *jsonOutput,
+		pretty:  *pretty,
 	}
 	if err := runExtensionProcess(options, stdout, stderr); err != nil {
 		return failf(stderr, "%v", err)
 	}
 	return ExitOK
+}
+
+// errInvalidRunParams 表示参数 JSON 非法，属于用法错误。
+var errInvalidRunParams = errors.New("invalid params")
+
+// readRunParams 合并 --params / --params-file 并校验 JSON。
+func readRunParams(inline, file string) (string, error) {
+	if file == "" {
+		if inline != "" && !json.Valid([]byte(inline)) {
+			return "", fmt.Errorf("%w: --params must be valid JSON", errInvalidRunParams)
+		}
+		return inline, nil
+	}
+	var data []byte
+	var err error
+	if file == "-" {
+		data, err = io.ReadAll(os.Stdin)
+	} else {
+		data, err = os.ReadFile(file)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read params file %q: %v", file, err)
+	}
+	if !json.Valid(data) {
+		return "", fmt.Errorf("%w: params file %q must contain valid JSON", errInvalidRunParams, file)
+	}
+	return string(data), nil
 }
 
 // runExtensionProcess 启动扩展进程，走一遍 initialize → 可选调用 → $/shutdown。
@@ -102,6 +148,10 @@ func runExtensionProcess(options runOptions, stdout, stderr io.Writer) error {
 	}
 	if item.Process == nil {
 		return fmt.Errorf("%s has no process section; run needs a manifest with process", options.dir)
+	}
+	if options.list {
+		printBridgeMethods(stdout, item)
+		return nil
 	}
 	if root, err = filepath.Abs(root); err != nil {
 		return fmt.Errorf("resolve package root: %w", err)
@@ -134,7 +184,7 @@ func runExtensionProcess(options runOptions, stdout, stderr io.Writer) error {
 		return fmt.Errorf("start %s: %w", spec.path, err)
 	}
 
-	process := newExtensionProcess(command, stdin, stdoutPipe, stdout, options.jsonOut)
+	process := newExtensionProcess(command, stdin, stdoutPipe, stdout, options.pretty)
 	defer process.stop()
 
 	if err := process.send(initializeFrame(item, root)); err != nil {
@@ -173,6 +223,28 @@ func runExtensionProcess(options runOptions, stdout, stderr io.Writer) error {
 		process.stop()
 	}
 	return callErr
+}
+
+// printBridgeMethods 列出清单里声明的桥接方法，不启动进程。
+func printBridgeMethods(out io.Writer, item manifest.Manifest) {
+	methods := item.Process.Bridge.Methods
+	if len(methods) == 0 {
+		fmt.Fprintln(out, "no bridge methods declared")
+		return
+	}
+	names := make([]string, 0, len(methods))
+	for name := range methods {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	fmt.Fprintln(out, "bridge methods:")
+	for _, name := range names {
+		if timeout := methods[name].TimeoutMs; timeout > 0 {
+			fmt.Fprintf(out, "  %s (timeout %dms)\n", name, timeout)
+		} else {
+			fmt.Fprintf(out, "  %s\n", name)
+		}
+	}
 }
 
 // extensionProcess 封装子进程的写帧、读帧与退出等待。

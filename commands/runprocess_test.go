@@ -117,14 +117,89 @@ func TestRunEchoPrintsResult(t *testing.T) {
 	}
 }
 
-func TestRunPrettyJSONPrintsIndentedFrames(t *testing.T) {
+func TestRunPrettyPrintsIndentedFrames(t *testing.T) {
 	directory := writePythonProcess(t)
-	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--json")
+	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--pretty")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
 	if !strings.Contains(stdout, "\n  \"id\"") && !strings.Contains(stdout, "\n  \"jsonrpc\"") {
-		t.Fatalf("--json should indent frames: %q", stdout)
+		t.Fatalf("--pretty should indent frames: %q", stdout)
+	}
+}
+
+func TestRunListPrintsBridgeMethods(t *testing.T) {
+	directory := t.TempDir()
+	writeFiles(t, directory, map[string]string{
+		"manifest.json": pythonProcessManifest,
+		"ui/index.html": "<html></html>",
+		"main.py":       "print('x')\n",
+	})
+
+	code, stdout, stderr := runCLI("run", directory, "--list")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"bridge methods:", "echo (timeout 5000ms)", "hang (timeout 5000ms)"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout missing %q: %q", want, stdout)
+		}
+	}
+}
+
+func TestRunListDefaultsToCurrentDirectory(t *testing.T) {
+	directory := t.TempDir()
+	writeFiles(t, directory, map[string]string{
+		"manifest.json": pythonProcessManifest,
+		"ui/index.html": "<html></html>",
+		"main.py":       "print('x')\n",
+	})
+	t.Chdir(directory)
+
+	code, stdout, stderr := runCLI("run", "--list")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "echo") {
+		t.Fatalf("unexpected stdout: %q", stdout)
+	}
+}
+
+func TestRunParamsFile(t *testing.T) {
+	directory := writePythonProcess(t)
+	params := filepath.Join(t.TempDir(), "params.json")
+	if err := os.WriteFile(params, []byte(`{"value":"from-file"}`), 0o644); err != nil {
+		t.Fatalf("write params: %v", err)
+	}
+	code, stdout, stderr := runCLI("run", directory, "--method", "echo", "--params-file", params)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if !strings.Contains(stdout, `"value":"from-file"`) {
+		t.Fatalf("stdout should contain the params result: %q", stdout)
+	}
+}
+
+func TestRunRejectsConflictingParamsFlags(t *testing.T) {
+	directory := writePythonProcess(t)
+	code, _, stderr := runCLI("run", directory, "--method", "echo",
+		"--params", `{"a":1}`, "--params-file", "params.json")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "mutually exclusive") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+}
+
+func TestRunRejectsListWithMethod(t *testing.T) {
+	directory := writePythonProcess(t)
+	code, _, stderr := runCLI("run", directory, "--list", "--method", "echo")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "mutually exclusive") {
+		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 

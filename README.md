@@ -7,17 +7,17 @@ Agent Studio 扩展的开发工具。所有校验都直接复用
 
 ## 安装
 
-`aiext` 是 Go 单文件可执行程序。可以直接下载 0.1.2 的预编译二进制，也可以用 Go
+`aiext` 是 Go 单文件可执行程序。可以直接下载 0.2.0 的预编译二进制，也可以用 Go
 从源码安装。运行时 `aiext create` 需要 Node.js 20.19+（通过 `npx` 运行 create-vite）。
 
 ### 预编译二进制
 
 从 [Releases](https://github.com/aicore-labs/cli/releases) 下载对应平台的
-`aiext_0.1.2_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
+`aiext_0.2.0_<os>_<arch>`（Windows 为 `.exe`），重命名为 `aiext` 后放进 PATH：
 
 ```bash
-chmod +x aiext_0.1.2_linux_amd64
-mv aiext_0.1.2_linux_amd64 ~/.local/bin/aiext
+chmod +x aiext_0.2.0_linux_amd64
+mv aiext_0.2.0_linux_amd64 ~/.local/bin/aiext
 ```
 
 macOS 首次运行如被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine aiext`。
@@ -61,6 +61,7 @@ Move-Item aiext.exe "$env:USERPROFILE\bin\aiext.exe" -Force
 
 ```bash
 aiext --help
+aiext version
 ```
 
 更新：下载新 Release，或 `git pull && go build -o aiext ./cmd/aiext`；用 `go install` 时
@@ -70,14 +71,17 @@ aiext --help
 
 | 命令 | 作用 | 主要参数 |
 |---|---|---|
-| `create <dir>` | 交互选择模板，再由 create-vite 选择 UI 框架；依赖指向已发布 SDK（默认） | `--id`、`--name`、`--version`、`--sdk-source local\|registry`、`--sdk-root` |
-| `run <dir>` | 本地拉起扩展进程：`initialize` → 可选调用 → `$/shutdown` | `--method`、`--params`、`--timeout`、`--command`、`--json` |
-| `validate <dir\|zip>` | 校验清单与包内文件布局；失败时逐条打印问题 | `--json` 输出结构化结果 |
-| `inspect <zip\|dir>` | 打印 id/name/version/kind/ui.type/runtime/process/agent tools/permissions | `--json` 输出归一化后的 manifest |
-| `types <dir\|zip>` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md` 协议文档） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
-| `pack <dir> -o <zip>` | 校验后写出确定性 zip，并在写完回读校验 | `-o`、`--ignore <file>`、`--sign --key --publisher [--key-id]` |
-| `sign <dir\|zip> --key <pem> --publisher <id>` | 为包写入 `signature.json`；zip 会解包重签名后重建 | `--key-id` |
-| `keygen --out <file>` | 生成 Ed25519 PKCS8 PEM 私钥（0600），并打印公钥 base64 | `--out` |
+| `create [dir]` | 创建扩展；交互选择模板，或用 `--template`/`--ui` 全非交互 | `--id`、`--name`、`--version`、`--template`、`--ui`、`--sdk auto\|local\|registry`、`--sdk-root` |
+| `run [dir]` | 本地拉起扩展进程：`initialize` → 可选调用 → `$/shutdown` | `--list`、`--method`、`--params`/`--params-file`、`--timeout`、`--command`、`--pretty` |
+| `check [dir\|zip]` | 校验清单与包内文件布局，并打印摘要 | `--json`、`--quiet` |
+| `types [dir\|zip]` | 从清单生成 TS/Go/Python 类型与常量（规则见 `typed-sdk.md`） | `--lang ts\|go\|python`、`--out`、`--package`、`--check` |
+| `pack [dir]` | 校验后写出确定性 zip（默认 `<dir>/dist/<id>-<version>.zip`），并在写完回读校验 | `-o`、`--ignore`、`--sign`、`--json` |
+| `sign [dir\|zip]` | 为包写入 `signature.json`；zip 会解包重签名后重建 | `--key`、`--publisher`、`--key-id` |
+| `keygen [--out <file>]` | 生成 Ed25519 PKCS8 PEM 私钥（0600），并打印公钥 base64 | `--out`（默认 `keys/ed25519.pem`） |
+| `version` | 打印版本、Go 版本、OS/arch 与 commit | `--json` |
+| `help [command]` | 打印总帮助或某个命令的完整 flag 说明 | – |
+
+所有 `[dir|zip]` 都可以省略，缺省为当前目录。
 
 退出码：
 
@@ -87,79 +91,121 @@ aiext --help
 | `1` | 校验失败或业务失败（清单非法、包不合法、密钥不可用等） |
 | `2` | 参数或用法错误（缺少参数、未知子命令、未知选项） |
 
-`--json` 模式下 `validate` 只向 stdout 写入一份 JSON，问题清单在 `problems` 字段：
+`check --json` 和 `pack --json` 只向 stdout 写入一份 JSON；人类可读进度与警告走
+stderr。`run` 的 stdout 是逐帧 JSONL，`--pretty` 只改变缩进。
+
+### 0.2 迁移
+
+0.2 起旧命令契约不再兼容（扩展 wire protocol 仍是 as-ext v1，未改动）：
+
+| 旧 | 新 |
+|---|---|
+| `aiext validate <t>` | `aiext check <t>` |
+| `aiext inspect <t>` | `aiext check <t>` |
+| `aiext run --json` | `aiext run --pretty` |
+| `aiext create --sdk-source local` | `aiext create --sdk local` |
+| `aiext pack -o dist/x.zip` | `aiext pack`（默认包根 `dist/`）或继续显式传 `-o` |
+| `aiext pack --sign --key ...` | `aiext pack --sign` + `.aiext.json`/环境变量 |
+| `aiext keygen --out ...` | `aiext keygen`（默认 `keys/ed25519.pem`） |
+
+`aiext types` 的 flag 与输出格式保持不变。
+
+## 配置
+
+`.aiext.json` 放在包根或任意祖先目录，就近生效：
 
 ```json
 {
-  "target": "<dir>",
-  "ok": false,
-  "problems": ["decode manifest: json: unknown field \"bogus\""]
+  "sdk": {
+    "source": "auto",
+    "root": "../sdks"
+  },
+  "sign": {
+    "key": "keys/acme.pem",
+    "publisher": "acme",
+    "keyId": "k1"
+  }
 }
 ```
 
+- 优先级：**flag > 环境变量 > 最近的 `.aiext.json` > 默认值**。
+- 配置内的相对路径相对于 `.aiext.json` 所在目录解析。
+- 未知字段或 JSON 错误会直接失败，避免拼写错误静默生效。
+- `.aiext.json` 是内置忽略文件，绝不会进入 zip。
+- 环境变量：`AIEXT_SDK_SOURCE`、`AIEXT_SDK_ROOT`、`AIEXT_KEY`、
+  `AIEXT_PUBLISHER`、`AIEXT_KEY_ID`。
+
+查找起点：`pack`/`sign` 等已有包从 manifest 所在目录开始；`create` 从目标目录的
+父目录开始；对 zip 签名时从 zip 所在目录开始。
+
 ## create
 
-`create` 是完全交互的：先选模板，再由 create-vite 选择 UI 框架/变体。
+交互模式：先选扩展模板，再由 create-vite 选择 UI 框架/变体。
 
 ```bash
-aiext create <dir> --id com.example.demo [--name "Demo"] [--version 0.1.0] \
-  [--sdk-source local|registry] [--sdk-root <sdk root>]
+aiext create <dir> --id com.example.demo
+```
+
+非交互模式（CI、脚本）：同时给出 `--template` 和 `--ui`，不再需要真实终端。
+
+```bash
+aiext create my-ext --template node --ui react-ts \
+  --id com.example.my-ext --sdk local
 ```
 
 模板（`templates/`）：`remote-ui`、`ui-server`、`node`、`python`、`go`。
 模板只提供 `manifest.json`、`.extensionignore` 与运行时文件；UI 工程一律由
 [`create-vite`](https://github.com/vitejs/vite/tree/main/packages/create-vite)
-交互生成（`npx --yes create-vite@7 .`），因此 `create` 必须在真实终端中运行。
+生成（固定 `create-vite@7`，要求 Node.js 20.19+ 与 `npx`）。
 
-- 交互流程：编号选择模板 → create-vite 选择框架/变体 → aiext 写入清单与运行时。
-- 固定 `create-vite@7`；需要 Node.js 20.19+ 与 `npx`。非 Vite 模板会被拒绝并清理目录。
-- `{{ID}}` / `{{NAME}}` / `{{VERSION}}` 在复制时替换；`--name` 默认取 `--id`。
-- 生成后用 `manifest.Parse`（宿主同一套规则）校验清单。
-- 目标目录必须不存在或为空；本次创建的目录在失败时会被删除，不留半成品。
+- `--id` 可省略：从目录名清洗得到（小写、非法字符换成 `-`）；无法得到合法 id 时
+  必须显式传入。`--name` 默认取 `--id`。
+- `--ui` 透传给 create-vite 的 `--template`（如 `react-ts`、`vue-ts`）。非交互
+  路径会先在临时目录完成脚手架，再移动文件并改写 `package.json.name`，避免
+  create-vite 因目录名不合法而弹出提示。
+- `--sdk` 默认 `auto`：从当前目录向上查找含 SDK 检出的 `sdks/`，找到就用本地
+  依赖，否则使用 registry 版本。`--sdk local` 强制本地，`--sdk registry` 强制
+  已发布版本；`--sdk-root` 可显式指定检出根目录。
+- `--sdk registry` 时，`node` 的 `@aicore-labs/node-sdk` 与 `python` 的 `py-sdk`
+  尚未发布，会给出警告。
+- `--sdk local` 时：`@aicore-labs/ui-sdk` 改为 `file:<abs>/ui-sdk`；`node` 同时
+  改写 `@aicore-labs/node-sdk`；`go` 给 `go.mod` 追加 `replace`；`python` 写入
+  `process/SDK_LOCAL.md`。
+- 生成后用 `manifest.Parse`（宿主同一套规则）校验清单。目标目录必须不存在或为
+  空；本次创建的目录在失败时会被删除，不留半成品。
 - extensionize 补丁：
-  - `package.json` 加 `@aicore-labs/ui-sdk`；`node` 另加 `@aicore-labs/node-sdk`、
-    `typescript`、`@types/node`；
+  - `package.json` 加 `@aicore-labs/ui-sdk`；`node` 另加
+    `@aicore-labs/node-sdk`、`typescript`、`@types/node`；
   - `build` 改为 `vite build --base=./ --outDir=ui --emptyOutDir`
     （保留 create-vite 原有的 `tsc`/`vue-tsc` 前置步骤；`node` 串联
     `build:process` 与 `build:ui`）；
   - 写入 `src/extension.ts`（JS 模板为 `src/extension.js`）包装 `connect()`；
-  - 生成扩展专用的 `README.md`；
-  - `.extensionignore` 排除 `src/`、`index.html`、`vite.config.*`、
-    `tsconfig*.json`、lockfile、`.gitignore` 等源码文件。
-- `--sdk-source registry`（默认）：保留 registry 版本（`@aicore-labs/ui-sdk@^0.1.0`、
-  `github.com/aicore-labs/go-sdk v0.1.0`）；`node` 的 `@aicore-labs/node-sdk` 与
-  `python` 的 `py-sdk` 尚未发布，会给出警告。
-- `--sdk-source local`：
-  - 通过 `--sdk-root` 或从工作目录/可执行文件目录向上查找 `sdks`；
-  - 所有模板把 `@aicore-labs/ui-sdk` 改成 `file:<abs>/ui-sdk`；`node` 同时改写
-    `@aicore-labs/node-sdk`；
-  - `go` 模板给 `go.mod` 追加 `replace` 并指向本地 `go-sdk`；
-  - `python` 模板写入 `process/SDK_LOCAL.md`（`pip install -e <abs>/py-sdk`）。
+  - 生成扩展专用的 `README.md` 与 `.extensionignore`。
 
 ### UI 约定
 
-- `manifest.json` 不随框架变化：`bundled` + `load: server` +
-  `entry: ui/index.html`（`remote-ui` 除外）。
-- `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url`
-  的 HTTPS origin，zip 里只打 `manifest.json`。
-- 顺序：先 `npm install && npm run build`，再 `aiext validate` / `aiext pack`；
+- `manifest.json` 不随框架变化：`bundled` + `load: server` + `entry: ui/index.html`
+  （`remote-ui` 除外）。
+- `remote-ui` 保持 `ui.type: remote`：构建产物 `ui/` 由你部署到 `ui.url` 的 HTTPS
+  origin，zip 里只打 `manifest.json`。
+- 顺序：先 `npm install && npm run build`，再 `aiext check` / `aiext pack`；
   `ui.entry` 必须在打包前存在。
 - 开发：`npm run dev` + 在 `manifest.json` 临时加 `ui.devUrl`
   （如 `http://localhost:5173`），打包前移除。
-- 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用
-  预编译 SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
+- 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
+  SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
   `permissions.network`。
 - 需要带类型的 UI 客户端时执行
-  `aiext types . --lang ts --out src/extension-types.ts`。
+  `aiext types --lang ts --out src/extension-types.ts`。
 
-退出码：缺少目录参数、缺少 `--id`、非法 `--sdk-source`、非交互终端为 `2`；
-id 非法、目录非空、SDK 缺失、create-vite 失败或产物不是 Vite 工程为 `1`。
+`create` 的退出码：非交互终端缺少 `--template`/`--ui`、非法 `--template`/`--sdk` 为
+`2`；id 非法、目标目录非空、SDK 缺失、create-vite 失败或产物不是 Vite 工程为 `1`。
 
 ## run
 
 ```bash
-aiext run <dir> [--method echo] [--params '{"value":"hi"}'] \
-  [--timeout 10s] [--command "python main.py"] [--json]
+aiext run [dir] [--list] [--method echo] [--params '{"value":"hi"}'] \
+  [--params-file params.json] [--timeout 10s] [--command "python main.py"] [--pretty]
 ```
 
 `run` 不依赖宿主，直接按清单拉起进程：
@@ -172,15 +218,18 @@ aiext run <dir> [--method echo] [--params '{"value":"hi"}'] \
 | `system` | 包内存在的 `entry` 路径，否则当成 PATH 命令名 |
 | 任意 | `--command` 覆盖（支持引号，例如 `--command "python main.py"`） |
 
-环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/
-DATA`（临时数据目录）与 `AGENT_STUDIO_EXTENSION_TOKEN`（随机 hex）。工作目录为
-`process.cwd` 或包根。
+- `--list`：只读取清单并列出 `process.bridge.methods`，不启动进程。
+- `--params-file`：从文件读取 JSON；传 `-` 从 stdin 读取。不能与 `--params` 同时使用。
+- `--pretty`：缩进每一帧 JSON；默认输出紧凑 JSONL。
+- 环境：继承当前环境，再叠加 `process.env`、`AGENT_STUDIO_EXTENSION_ID/ROOT/VERSION/
+  DATA`（临时数据目录）与 `AGENT_STUDIO_EXTENSION_TOKEN`（随机 hex）。工作目录为
+  `process.cwd` 或包根。
 
 流程与输出：
 
 1. 发送 `initialize` 通知；
-2. 有 `--method` 时发送 `id=1` 请求，逐帧打印（`--json` 缩进）；收到应答即返回，
-   应答带 `error`（如未知方法 `-32601`）时退出码 `1`；
+2. 有 `--method` 时发送 `id=1` 请求，逐帧打印；收到应答即返回，应答带 `error`
+   （如未知方法 `-32601`）时退出码 `1`；
 3. 发送 `$/shutdown`、关闭 stdin，最多等 5 秒，超时结束整个进程树；
 4. `--timeout` 内没有任何应答则退出码 `1`。
 
@@ -189,29 +238,52 @@ DATA`（临时数据目录）与 `AGENT_STUDIO_EXTENSION_TOKEN`（随机 hex）�
 > 输入；三个 SDK 在 `$/shutdown` 时都会先等正在执行的调用结束，应答仍会到达。
 > Node/Go 进程即时应答，不会走到这个分支。
 
-`run` 只使用 `github.com/aicore-labs/ext/install`，不依赖宿主启动逻辑。
+## check
+
+```bash
+aiext check [dir|zip] [--json | --quiet]
+```
+
+成功时打印 id/name/version/kind/ui.type/runtime/process/agent tools/permissions；
+失败时逐条打印问题。`check` 走 `install.InspectDir` / `install.Inspect`，覆盖
+manifest、`ui.entry`、`icon` 与包内文件布局。
+
+`--json` 输出：
+
+```json
+{
+  "target": ".",
+  "ok": true,
+  "id": "com.example.demo",
+  "name": "Demo",
+  "version": "0.1.0",
+  "kind": "ui",
+  "manifest": { }
+}
+```
+
+清单非法时省略 `manifest`，并在 `problems` 中给出逐条问题。`--quiet` 只压掉成功
+输出，错误仍写 stderr；`--json` 与 `--quiet` 互斥。
 
 ## types
 
 ```bash
-aiext types <dir|zip> --lang ts|go|python [--out <path>] [--package <name>] [--check]
+aiext types [dir|zip] --lang ts|go|python [--out <path>] [--package <name>] [--check]
 ```
 
-按 `typed-sdk.md` 协议（冻结契约，见 core 仓库 `spec/protocol/`）从 `manifest.json` 生成类型与常量；
-不执行扩展进程，也不生成任何网络/IO 代码。
+按 `typed-sdk.md` 协议（冻结契约，见 core 仓库 `spec/protocol/`）从 `manifest.json`
+生成类型与常量；不执行扩展进程，也不生成任何网络/IO 代码。该命令的 flag 与输出
+格式保持不变。
 
 | 参数 | 行为 |
 |---|---|
 | `--lang` | 必填：`ts` → `extension-types.ts`、`go` → `types_gen.go`、`python` → `_types.py` |
 | `--out` | 文件路径或已存在的目录（目录会拼接规范文件名）；缺省写 stdout |
-| `--package` | 仅 Go：合法的小写 Go 标识符（可含数字/下划线、不能是关键字），缺省 `exttypes` |
+| `--package` | 仅 Go：合法的小写 Go 标识符，缺省 `exttypes` |
 | `--check` | 必须配合 `--out`：生成到内存后逐字节比较，**不写盘** |
 
-`--check` 的退出码：
-
-- 与文件一致 → `0`；
-- 内容漂移 → `1`，stderr 打印首个差异行号、生成值与磁盘值，以及差异行数；
-- 文件不存在 → `1`，并提示去掉 `--check` 重新生成。
+`--check` 的退出码：一致 `0`；内容漂移 `1`（stderr 打印首个差异行号与差异行数）；
+文件不存在 `1`（提示去掉 `--check` 重新生成）。
 
 生成规则要点：
 
@@ -219,34 +291,33 @@ aiext types <dir|zip> --lang ts|go|python [--out <path>] [--package <name>] [--c
 - 文件头固定包含 `Code generated by aiext. DO NOT EDIT.`；Go 输出会先经过
   `gofmt`，并保证该标记位于 `package` 之前。
 - Schema 缺失或使用 `$ref` / `oneOf` / `anyOf` / `allOf` 时降级为
-  `unknown` / `any` / `Any`；字段名不是合法标识符时按契约降级（TS 引号属性、
-  Go json tag + 清洗字段名、Python 注释原始 key）。
+  `unknown` / `any` / `Any`；字段名不是合法标识符时按契约降级。
 - 清单非法时退出 `1`，且不会写入半成品文件（先写临时文件再改名）。
-
-退出码：未知/缺失 `--lang`、未知参数、缺少位置参数、`--check` 缺 `--out`、
-非法的 `--package` 为 `2`；清单非法、漂移、读取/写入失败为 `1`。
-
-```bash
-# 生成到 stdout
-aiext types <dir> --lang ts
-
-# 写入规范文件，并在 CI 中校验是否与源码同步
-aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts
-aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
-```
 
 ## 打包规则
 
+```bash
+aiext pack [dir] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]
+```
 
-- 清单必须位于包根目录，或位于**唯一**的顶层目录（与 `install.LoadManifest` 一致）。
-  此时以清单所在目录作为打包根，产物里的 `manifest.json` 始终位于 zip 根。
+- `-o` 省略时写**包根**下的 `dist/<id>-<version>.zip`（在包目录内执行时就是
+  `./dist/...`）；指向已存在目录或以 `/` 结尾时，自动拼接规范文件名。显式
+  `-o` 的相对路径仍按当前目录解析。
+- 清单必须位于包根目录，或位于**唯一**的顶层目录（与 `install.LoadManifest`
+  一致）。此时以清单所在目录作为打包根，产物里的 `manifest.json` 始终位于 zip 根。
 - 打包前先用 `install.InspectDir` 校验；写完后用 `install.Inspect` 回读校验，
   任一步失败都会删除产物，不会留下半个 zip。
-- 内置忽略：`.git/`、`node_modules/`、`.DS_Store`、`*.log`、`.extensionignore` 自身。
-- 输出 zip 位于包目录内时会被自动排除，避免把上次产物打进包。
+- 内置忽略：`.git/`、`node_modules/`、根级 `dist/`、根级 `keys/`、`.DS_Store`、
+  `*.log`、`.extensionignore` 自身、`.aiext.json`。
+- 输出 zip 位于包目录内时会被自动排除；默认 `dist/` 整体忽略，避免把旧产物
+  打进新包。`process/dist/` 这类嵌套目录不受影响。
+- `--sign` 时当前私钥即使放在包内（例如包根的 `signing.pem`）也会被排除，绝不
+  进入 zip；即使没有加 `--sign`，配置或环境变量指向的私钥同样不会入包。
 - 包内出现任何符号链接或特殊文件都会直接报错，避免把包外内容打进 zip。
 - 确定性输出：路径排序、固定时间戳 `1980-01-01T00:00:00Z`、deflate 压缩、
   权限位固定 `0644`。同一目录多次打包字节完全一致。
+- `--json` 输出 `{target, ok, id, version, out, files, signed}`；校验失败时
+  `{target, ok:false, problems}`。
 
 ### `.extensionignore`
 
@@ -267,10 +338,19 @@ aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
 ## 签名与密钥
 
 签名的对象是**包内文件树摘要**，不是 zip 字节；`signature.json` 自身不参与摘要。
+签名参数按 **flag > 环境变量 > `.aiext.json`** 解析：
 
-1. 生成密钥（拒绝覆盖已存在的文件）：
+| 参数 | flag | 环境变量 | 配置键 |
+|---|---|---|---|
+| 私钥 | `--key` | `AIEXT_KEY` | `sign.key` |
+| publisher | `--publisher` | `AIEXT_PUBLISHER` | `sign.publisher` |
+| key id | `--key-id` | `AIEXT_KEY_ID` | `sign.keyId` |
+
+1. 生成密钥（默认 `keys/ed25519.pem`，拒绝覆盖已存在的文件）：
 
    ```bash
+   aiext keygen
+   # 或指定路径
    aiext keygen --out keys/acme.pem
    # public key (base64): ...
    ```
@@ -288,8 +368,11 @@ aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
    # 开发目录：直接写入 <dir>/signature.json
    aiext sign <dir> --key keys/acme.pem --publisher acme --key-id k1
 
+   # 使用 .aiext.json / 环境变量
+   aiext sign <dir>
+
    # zip：解包到临时目录 → 签名 → 用同一个打包器重建 zip（原地替换）
-   aiext sign dist/hello.zip --key keys/acme.pem --publisher acme --key-id k1
+   aiext sign dist/hello.zip
    ```
 
    **zip 字节会变化**：重建会重新排序条目并使用固定时间戳，因此按 zip 字节做
@@ -298,11 +381,22 @@ aiext types <dir> --lang ts --out <dir>/ui/extension-types.ts --check
 4. 打包时直接签名（源目录保持原样，`signature.json` 只出现在产物里）：
 
    ```bash
-   aiext pack <dir> -o dist/hello.zip \
-     --sign --key keys/acme.pem --publisher acme --key-id k1
+   aiext pack --sign
    ```
 
    目录里已有旧 `signature.json` 却没有加 `--sign` 时，`pack` 会在 stderr 给出警告。
+
+## version 与 help
+
+```bash
+aiext version
+aiext version --json
+aiext help pack
+aiext pack -h
+```
+
+`version` 读取 `debug.ReadBuildInfo()`：`go install` 安装时显示模块版本，本地
+构建显示 `dev`，并附带 Go 版本、OS/arch 与可用的 git commit。
 
 ## 测试
 

@@ -1,10 +1,12 @@
 # Extension templates
 
-`aiext create <dir> --id <id>` is fully interactive: it first asks which
-template to use (these embedded trees, `embed`ed by `templates.go`), then runs
+`aiext create <dir>` is interactive by default: it first asks which template to
+use (these embedded trees, `embed`ed by `templates.go`), then runs
 [`create-vite`](https://github.com/vitejs/vite/tree/main/packages/create-vite)
-so you pick the UI framework and variant. Templates only carry the manifest,
-ignore rules and runtime files; UI source always comes from create-vite.
+so you pick the UI framework and variant. Pass `--template <name>` and
+`--ui <create-vite-template>` to run fully non-interactively. Templates only
+carry the manifest, ignore rules and runtime files; UI source always comes from
+create-vite.
 
 ## Matrix
 
@@ -38,8 +40,11 @@ All templates use the three placeholders in `manifest.json`.
 
 ## Interaction
 
-- `create` requires a real terminal: it prompts for the template, then hands
-  the terminal to create-vite for the framework/variant prompt.
+- Interactive mode requires a real terminal: it prompts for the template, then
+  hands the terminal to create-vite for the framework/variant prompt.
+- Non-interactive mode requires both `--template` and `--ui`; create-vite runs
+  with `--template` in a staging directory so it never prompts, and
+  `package.json.name` is rewritten for the target.
 - `create-vite@7` is pinned; Node.js 20.19+ and `npx` are required.
 - After scaffolding, aiext patches the Vite project into a packable extension:
   `@aicore-labs/ui-sdk` dependency, `base: './'` + `outDir: ui` build flags,
@@ -49,13 +54,19 @@ All templates use the three placeholders in `manifest.json`.
 
 ## SDK source
 
-### `--sdk-source registry` (default)
+### `--sdk auto` (default)
+
+Searches upward for a `sdks/` checkout containing the SDK packages. If found,
+dependencies point at the local checkout; otherwise they keep the published
+versions. `--sdk-root <path>` (or `sdk.root` in `.aiext.json`) pins the checkout.
+
+### `--sdk registry`
 
 Leaves dependency versions as published: `@aicore-labs/ui-sdk@^0.1.0` and
 `github.com/aicore-labs/go-sdk v0.1.0`. `@aicore-labs/node-sdk` and `py-sdk` are
 not on a registry yet, so `create` warns for the `node` and `python` templates.
 
-### `--sdk-source local`
+### `--sdk local`
 
 Use the checkout you are working in:
 
@@ -73,19 +84,19 @@ Use the checkout you are working in:
 | Template | Next steps |
 |---|---|
 | `remote-ui` | `npm install && npm run build`, deploy `ui/` to the origin in `ui.url`, keep `ui.allowedOrigins` in sync |
-| `ui-server` | `npm install && npm run build`, then `aiext validate .` |
+| `ui-server` | `npm install && npm run build`, then `aiext check .` |
 | `node` | `npm install && npm run build`, `aiext run . --method echo` |
 | `python` | `pip install -e …/sdks/py-sdk`, `npm install && npm run build`, `aiext run . --method echo` |
 | `go` | `npm install && npm run build`, `./build.ps1` or `./build.sh`, `aiext run . --method echo` |
 
 For every bundled template, build the Vite app (`npm run build`) before
-`aiext validate` / `aiext pack`; generated next steps already include it.
+`aiext check` / `aiext pack`; generated next steps already include it.
 
 Then, for every template:
 
 ```bash
-aiext validate <dir>
-aiext pack <dir> -o dist/<id>-<version>.zip
+aiext check <dir>
+aiext pack <dir>              # writes <dir>/dist/<id>-<version>.zip
 ```
 
 `create` prints the same list tailored to the chosen template.
@@ -97,8 +108,8 @@ aiext pack <dir> -o dist/<id>-<version>.zip
    never part of a template — create-vite provides it.
 2. Keep it tiny and readable — no frameworks, no committed `node_modules` or
    build output.
-3. `go test ./cli/templates/...` parses every manifest and fails on a broken
-   template; `go test ./cli/...` creates each template end to end.
+3. `go test ./templates/...` parses every manifest and fails on a broken
+   template; `go test ./...` creates each template end to end.
 
 A file whose name ends in `.tmpl` is written without that suffix, which is how
 `go` ships `go.mod.tmpl` and `process/main.go.tmpl`: a directory holding

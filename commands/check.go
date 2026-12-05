@@ -8,34 +8,74 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
-const usageInspect = "usage: aiext inspect <zip|dir> [--json]"
+const usageCheck = "usage: aiext check [<dir|zip>] [--json | --quiet]"
 
-func runInspect(args []string, stdout, stderr io.Writer) int {
-	set := newFlagSet("inspect", usageInspect, stderr)
-	jsonOut := set.Bool("json", false, "emit the normalized manifest as JSON")
+// checkResult 是 check --json 的稳定输出结构。
+type checkResult struct {
+	Target   string             `json:"target"`
+	OK       bool               `json:"ok"`
+	ID       string             `json:"id,omitempty"`
+	Name     string             `json:"name,omitempty"`
+	Version  string             `json:"version,omitempty"`
+	Kind     string             `json:"kind,omitempty"`
+	Manifest *manifest.Manifest `json:"manifest,omitempty"`
+	Problems []string           `json:"problems,omitempty"`
+}
+
+func runCheck(args []string, stdout, stderr io.Writer) int {
+	set := newFlagSet("check", usageCheck, stderr)
+	jsonOut := set.Bool("json", false, "emit a structured JSON result")
+	quiet := set.Bool("quiet", false, "suppress success output")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "inspect requires exactly one <zip|dir> argument")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "check accepts at most one <dir|zip> argument")
 	}
-	target := positionals[0]
+	if *jsonOut && *quiet {
+		return usageErrorf(set, stderr, "--json and --quiet are mutually exclusive")
+	}
+	target := targetOrDefault(firstPositional(positionals))
 
-	item, err := loadTarget(target)
-	if err != nil {
-		return reportError(stderr, target, err)
+	item, loadErr := loadTarget(target)
+	result := checkResult{Target: target, OK: loadErr == nil}
+	if loadErr != nil {
+		result.Problems = problemsOf(loadErr)
+	} else {
+		normalized := item
+		result.ID = item.ID
+		result.Name = item.Name
+		result.Version = item.Version
+		result.Kind = item.Kind
+		result.Manifest = &normalized
 	}
+
 	if *jsonOut {
-		if err := writeJSON(stdout, item); err != nil {
-			return failf(stderr, "encode manifest: %v", err)
+		if err := writeJSON(stdout, result); err != nil {
+			return failf(stderr, "encode result: %v", err)
+		}
+		if loadErr != nil {
+			return ExitFailure
 		}
 		return ExitOK
 	}
 
-	printInspect(stdout, item)
+	if loadErr != nil {
+		return reportError(stderr, target, loadErr)
+	}
+	if !*quiet {
+		printInspect(stdout, item)
+	}
 	return ExitOK
+}
+
+func firstPositional(positionals []string) string {
+	if len(positionals) == 0 {
+		return ""
+	}
+	return positionals[0]
 }
 
 func printInspect(w io.Writer, item manifest.Manifest) {

@@ -13,7 +13,8 @@ import (
 )
 
 type scaffoldCall struct {
-	target string
+	target   string
+	template string
 }
 
 // stubUIScaffold replaces create-vite with a fixture tree and records the call.
@@ -21,8 +22,8 @@ func stubUIScaffold(t *testing.T, files map[string]string) *[]scaffoldCall {
 	t.Helper()
 	calls := &[]scaffoldCall{}
 	previous := uiScaffoldFunc
-	uiScaffoldFunc = func(target string) error {
-		*calls = append(*calls, scaffoldCall{target: target})
+	uiScaffoldFunc = func(target, template string) error {
+		*calls = append(*calls, scaffoldCall{target: target, template: template})
 		return writeTree(target, files)
 	}
 	t.Cleanup(func() { uiScaffoldFunc = previous })
@@ -145,7 +146,7 @@ func TestCreatePromptsForTemplate(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -163,6 +164,27 @@ func TestCreatePromptsForTemplate(t *testing.T) {
 	}
 }
 
+func TestMoveScaffoldAndRewritePackageName(t *testing.T) {
+	source := t.TempDir()
+	writeFiles(t, source, map[string]string{
+		"package.json": `{"name":"aiext-scaffold"}`,
+		"src/main.tsx": "// entry\n",
+	})
+	target := filepath.Join(t.TempDir(), "My Extension")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+
+	if err := moveDirectoryEntries(source, target); err != nil {
+		t.Fatalf("move entries: %v", err)
+	}
+	if err := rewritePackageName(target); err != nil {
+		t.Fatalf("rewrite package name: %v", err)
+	}
+	assertFileExists(t, filepath.Join(target, "src", "main.tsx"))
+	assertFileContains(t, filepath.Join(target, "package.json"), `"name": "my-extension"`)
+}
+
 func TestCreateUIServerExtensionizes(t *testing.T) {
 	root := fakeSDKRoot(t)
 	stubInteractiveTerminal(t, true)
@@ -171,7 +193,7 @@ func TestCreateUIServerExtensionizes(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, stdout, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -185,6 +207,7 @@ func TestCreateUIServerExtensionizes(t *testing.T) {
 	assertFileContains(t, filepath.Join(target, "src", "extension.ts"), "connect()")
 	assertFileContains(t, filepath.Join(target, "README.md"), "create-vite")
 	assertFileContains(t, filepath.Join(target, "README.md"), "--outDir=ui")
+	assertFileContains(t, filepath.Join(target, "README.md"), "aiext check")
 	assertFileContains(t, filepath.Join(target, ".extensionignore"), "src/")
 	if !strings.Contains(stdout, "npm run build") {
 		t.Fatalf("next steps do not build the UI: %q", stdout)
@@ -212,7 +235,7 @@ func TestCreateTSMergesProcessBuild(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -236,7 +259,7 @@ func TestCreatePythonAddsLocalSDKNote(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -255,7 +278,7 @@ func TestCreateGoRewritesReplace(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -275,7 +298,7 @@ func TestCreateRemoteUIKeepsRemoteManifest(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -292,7 +315,9 @@ func TestCreateRemoteUIKeepsRemoteManifest(t *testing.T) {
 		t.Fatalf("ui.type = %q, want %q", item.UI.Type, manifest.UITypeRemote)
 	}
 	assertFileContains(t, filepath.Join(target, "README.md"), "Deploy")
+	assertFileContains(t, filepath.Join(target, "README.md"), "aiext check")
 	assertFileContains(t, filepath.Join(target, ".extensionignore"), "ui/")
+	assertFileContains(t, filepath.Join(target, ".extensionignore"), "dist/")
 	assertFileExists(t, filepath.Join(target, "src", "main.tsx"))
 }
 
@@ -303,7 +328,7 @@ func TestCreateRegistryKeepsPublishedVersion(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "registry")
+		"--sdk", "registry")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -321,7 +346,7 @@ func TestCreateRejectsNonViteScaffold(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "app")
 
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", root)
+		"--sdk", "local", "--sdk-root", root)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}

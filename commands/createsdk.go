@@ -12,6 +12,7 @@ import (
 
 // SDK 来源与已发布的包名。
 const (
+	sdkSourceAuto     = "auto"
 	sdkSourceLocal    = "local"
 	sdkSourceRegistry = "registry"
 
@@ -40,7 +41,50 @@ func (layout sdkLayout) pythonDir() string {
 	return filepath.Join(layout.root, "py-sdk")
 }
 
-// applySDKSource 按 --sdk-source 把生成的依赖指向 registry 或本地 SDK 检出。
+// errInvalidSDKSource 表示 --sdk / 环境变量 / 配置里的来源取值非法。
+var errInvalidSDKSource = errors.New("invalid sdk source")
+
+// resolveCreateSDKSource 按 flag > 环境变量 > .aiext.json 解析 SDK 来源。
+//
+// auto 会先看显式配置的 root，再向上查找 sdks/；都找不到时回退到 registry。
+func resolveCreateSDKSource(target, flagSource, flagRoot string) (string, string, error) {
+	parsed, _, err := loadConfig(configDirForTarget(target))
+	if err != nil {
+		return "", "", err
+	}
+	value := firstNonEmpty(flagSource, os.Getenv("AIEXT_SDK_SOURCE"), parsed.SDK.Source)
+	source, err := normalizeSDKSource(value)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %v", errInvalidSDKSource, err)
+	}
+	root := firstNonEmpty(flagRoot, os.Getenv("AIEXT_SDK_ROOT"), parsed.SDK.Root)
+
+	switch source {
+	case sdkSourceRegistry:
+		return sdkSourceRegistry, "", nil
+	case sdkSourceLocal:
+		layout, err := resolveSDKLayout(root)
+		if err != nil {
+			return "", "", err
+		}
+		return sdkSourceLocal, layout.root, nil
+	default:
+		if root != "" {
+			layout, err := layoutAt(root)
+			if err != nil {
+				return "", "", err
+			}
+			return sdkSourceLocal, layout.root, nil
+		}
+		layout, err := resolveSDKLayout("")
+		if err != nil {
+			return sdkSourceRegistry, "", nil
+		}
+		return sdkSourceLocal, layout.root, nil
+	}
+}
+
+// applySDKSource 按解析后的 SDK 来源把生成的依赖指向 registry 或本地 SDK 检出。
 func applySDKSource(target string, options createOptions, stderr io.Writer) error {
 	if options.sdkSource == sdkSourceRegistry {
 		warnUnpublishedRegistryPackages(options.template, stderr)
@@ -86,10 +130,10 @@ func warnUnpublishedRegistryPackages(template string, stderr io.Writer) {
 	switch template {
 	case "node":
 		fmt.Fprintln(stderr, "warning: "+processPackage+" is not published yet;")
-		fmt.Fprintln(stderr, "         npm install will fail until it is, or re-run create with --sdk-source local.")
+		fmt.Fprintln(stderr, "         npm install will fail until it is, or re-run create with --sdk local.")
 	case "python":
 		fmt.Fprintln(stderr, "warning: py-sdk is not published on PyPI yet;")
-		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk-source local.")
+		fmt.Fprintln(stderr, "         pip install will fail until it is, or re-run create with --sdk local.")
 	}
 }
 
@@ -182,7 +226,7 @@ func rewriteJSONDependencies(path string, replacements map[string]string) error 
 func writePythonSDKNote(layout sdkLayout, target string) error {
 	pythonDir := filepath.ToSlash(layout.pythonDir())
 	content := "# Local SDK install\n\n" +
-		"This project was created with `--sdk-source local`, so `py_sdk`\n" +
+		"This project was created with `--sdk local`, so `py_sdk`\n" +
 		"comes from the checkout instead of a registry:\n\n" +
 		"```bash\npip install -e " + pythonDir + "\n```\n\n" +
 		"Without installing, add `" + pythonDir + "` to `PYTHONPATH` so `import py_sdk` resolves.\n"

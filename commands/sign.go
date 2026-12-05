@@ -2,61 +2,77 @@ package cli
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/aicore-labs/ext/bundle"
 	"github.com/aicore-labs/ext/install"
+	"github.com/aicore-labs/ext/manifest"
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usageSign = "usage: aiext sign <dir|zip> --key <pem> --publisher <id> [--key-id <id>]"
+const usageSign = "usage: aiext sign [<dir|zip>] [--key <pem>] [--publisher <id>] [--key-id <id>]"
 
 func runSign(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("sign", usageSign, stderr)
-	keyPath := set.String("key", "", "Ed25519 private key PEM")
-	publisher := set.String("publisher", "", "publisher id")
-	keyID := set.String("key-id", "", "publisher key id")
+	keyPath := set.String("key", "", "Ed25519 private key PEM (overrides config)")
+	publisher := set.String("publisher", "", "publisher id (overrides config)")
+	keyID := set.String("key-id", "", "publisher key id (overrides config)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "sign requires exactly one <dir|zip> argument")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "sign accepts at most one <dir|zip> argument")
 	}
-	if *keyPath == "" {
-		return usageErrorf(set, stderr, "--key <pem> is required")
-	}
-	if *publisher == "" {
-		return usageErrorf(set, stderr, "--publisher <id> is required")
-	}
+	target := targetOrDefault(firstPositional(positionals))
 
-	key, err := loadPrivateKey(*keyPath)
-	if err != nil {
-		return failf(stderr, "%v", err)
-	}
-
-	target := positionals[0]
 	info, err := os.Stat(target)
 	if err != nil {
 		return failf(stderr, "read target: %v", err)
 	}
+
+	configStart := filepath.Dir(target)
+	var root string
+	var item manifest.Manifest
 	if info.IsDir() {
-		root, item, err := packageDir(target)
+		root, item, err = packageDir(target)
 		if err != nil {
 			return reportError(stderr, target, err)
 		}
-		if err := signature.Sign(root, *publisher, *keyID, key); err != nil {
+		configStart = root
+	}
+	settings, _, err := resolveSignSettings(configStart, signConfig{
+		Key:       *keyPath,
+		Publisher: *publisher,
+		KeyID:     *keyID,
+	})
+	if errors.Is(err, errMissingSigning) {
+		return usageErrorf(set, stderr, "%v", err)
+	}
+	if err != nil {
+		return failf(stderr, "%v", err)
+	}
+
+	key, err := loadPrivateKey(settings.Key)
+	if err != nil {
+		return failf(stderr, "%v", err)
+	}
+
+	if info.IsDir() {
+		if err := signature.Sign(root, settings.Publisher, settings.KeyID, key); err != nil {
 			return failf(stderr, "%v", err)
 		}
 		fmt.Fprintf(stdout, "signed %s@%s (publisher=%s keyId=%q) -> %s\n",
-			item.ID, item.Version, *publisher, *keyID, signature.FileName)
+			item.ID, item.Version, settings.Publisher, settings.KeyID, signature.FileName)
 		return ExitOK
 	}
 
-	if err := signZip(target, *publisher, *keyID, key); err != nil {
+	if err := signZip(target, settings.Publisher, settings.KeyID, key); err != nil {
 		return reportError(stderr, target, err)
 	}
 	fmt.Fprintf(stdout, "re-signed %s: zip rebuilt with sorted paths and fixed timestamps\n", target)

@@ -35,7 +35,7 @@ func TestCreateEveryTemplate(t *testing.T) {
 			stubUIScaffold(t, createViteReactTree())
 			target := filepath.Join(t.TempDir(), "extension")
 			code, stdout, stderr := runCLI("create", target,
-				"--id", "com.example.demo", "--name", "Demo", "--sdk-source", "local", "--sdk-root", root)
+				"--id", "com.example.demo", "--name", "Demo", "--sdk", "local", "--sdk-root", root)
 			if code != ExitOK {
 				t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 			}
@@ -125,18 +125,45 @@ func TestCreateRejectsInvalidDirectoryCount(t *testing.T) {
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
-	if !strings.Contains(stderr, "exactly one argument") {
+	if !strings.Contains(stderr, "at most one <dir> argument") {
 		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
 
-func TestCreateRequiresID(t *testing.T) {
-	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", target)
+func TestCreateDerivesIDFromDirectory(t *testing.T) {
+	root := fakeSDKRoot(t)
+	stubInteractiveTerminal(t, false)
+	calls := stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(t.TempDir(), "My Extension")
+	code, _, stderr := runCLI("create", target,
+		"--template", "ui-server", "--ui", "react-ts", "--sdk", "local", "--sdk-root", root)
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if len(*calls) != 1 || (*calls)[0].template != "react-ts" {
+		t.Fatalf("ui template was not forwarded: %+v", *calls)
+	}
+	data, err := os.ReadFile(filepath.Join(target, "manifest.json"))
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	item, err := manifest.Parse(data)
+	if err != nil {
+		t.Fatalf("generated manifest: %v", err)
+	}
+	if item.ID != "my-extension" {
+		t.Fatalf("id = %q, want my-extension", item.ID)
+	}
+}
+
+func TestCreateRejectsUnderivableID(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	target := filepath.Join(t.TempDir(), "!!")
+	code, _, stderr := runCLI("create", target, "--template", "ui-server", "--ui", "react-ts")
 	if code != ExitUsage {
 		t.Fatalf("exit=%d, want %d", code, ExitUsage)
 	}
-	if !strings.Contains(stderr, "--id <id> is required") {
+	if !strings.Contains(stderr, "cannot derive a valid id") {
 		t.Fatalf("unexpected stderr: %q", stderr)
 	}
 }
@@ -145,7 +172,7 @@ func TestCreateRejectsInvalidID(t *testing.T) {
 	root := fakeSDKRoot(t)
 	for _, id := range []string{"Bad ID", "ab", "-leading", "com.example.demo!!"} {
 		target := filepath.Join(t.TempDir(), "extension")
-		code, _, stderr := runCLI("create", target, "--id", id, "--sdk-source", "local", "--sdk-root", root)
+		code, _, stderr := runCLI("create", target, "--id", id, "--sdk", "local", "--sdk-root", root)
 		if code != ExitFailure {
 			t.Fatalf("id %q: exit=%d, want %d", id, code, ExitFailure)
 		}
@@ -164,7 +191,7 @@ func TestCreateRejectsNonEmptyTarget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "existing.txt"), []byte("keep me"), 0o644); err != nil {
 		t.Fatalf("seed target: %v", err)
 	}
-	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk-source", "local", "--sdk-root", root)
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk", "local", "--sdk-root", root)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}
@@ -179,7 +206,7 @@ func TestCreateRegistrySourceLeavesPackageNames(t *testing.T) {
 	stubTemplateSelection(t, "node")
 	stubUIScaffold(t, createViteReactTree())
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk-source", "registry")
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--sdk", "registry")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -190,12 +217,12 @@ func TestCreateRegistrySourceLeavesPackageNames(t *testing.T) {
 	assertFileMissing(t, filepath.Join(target, "ui", "vendor"))
 }
 
-func TestCreateDefaultsToRegistry(t *testing.T) {
-	stubInteractiveTerminal(t, true)
-	stubTemplateSelection(t, "go")
+func TestCreateAutoFallsBackToRegistry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	stubInteractiveTerminal(t, false)
 	stubUIScaffold(t, createViteReactTree())
 	target := filepath.Join(t.TempDir(), "extension")
-	code, _, stderr := runCLI("create", target, "--id", "com.example.demo")
+	code, _, stderr := runCLI("create", target, "--id", "com.example.demo", "--template", "go", "--ui", "react-ts")
 	if code != ExitOK {
 		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
 	}
@@ -213,6 +240,76 @@ func TestCreateDefaultsToRegistry(t *testing.T) {
 	assertFileContains(t, filepath.Join(target, "go.sum"), "github.com/aicore-labs/go-sdk v0.1.0 h1:")
 }
 
+func TestCreateAutoDetectsLocalSDK(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.Rename(fakeSDKRoot(t), filepath.Join(workspace, "sdks")); err != nil {
+		t.Fatalf("move fake SDK root: %v", err)
+	}
+	t.Chdir(workspace)
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(workspace, "extension")
+
+	code, _, stderr := runCLI("create", target,
+		"--id", "com.example.demo", "--template", "ui-server", "--ui", "react-ts")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	if !strings.Contains(stderr, "sdk source: local") {
+		t.Fatalf("auto detection did not choose local: %q", stderr)
+	}
+	uiDir := filepath.ToSlash(filepath.Join(workspace, "sdks", "ui-sdk"))
+	assertFileContains(t, filepath.Join(target, "package.json"), "file:"+uiDir)
+}
+
+func TestCreateUsesSDKConfig(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.Rename(fakeSDKRoot(t), filepath.Join(workspace, "sdks")); err != nil {
+		t.Fatalf("move fake SDK root: %v", err)
+	}
+	writeConfigFile(t, workspace, `{"sdk":{"source":"local","root":"sdks"}}`)
+	t.Chdir(t.TempDir())
+	t.Setenv("AIEXT_SDK_SOURCE", "")
+	t.Setenv("AIEXT_SDK_ROOT", "")
+	stubInteractiveTerminal(t, false)
+	stubUIScaffold(t, createViteReactTree())
+	target := filepath.Join(workspace, "extension")
+
+	code, _, stderr := runCLI("create", target,
+		"--id", "com.example.demo", "--template", "ui-server", "--ui", "react-ts")
+	if code != ExitOK {
+		t.Fatalf("exit=%d, want %d (stderr: %s)", code, ExitOK, stderr)
+	}
+	uiDir := filepath.ToSlash(filepath.Join(workspace, "sdks", "ui-sdk"))
+	assertFileContains(t, filepath.Join(target, "package.json"), "file:"+uiDir)
+}
+
+func TestCreateRejectsInvalidSDKSource(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	target := filepath.Join(t.TempDir(), "extension")
+	code, _, stderr := runCLI("create", target,
+		"--template", "ui-server", "--ui", "react-ts", "--sdk", "bogus")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "invalid sdk source") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+}
+
+func TestCreateRejectsInvalidTemplate(t *testing.T) {
+	stubInteractiveTerminal(t, false)
+	target := filepath.Join(t.TempDir(), "extension")
+	code, _, stderr := runCLI("create", target,
+		"--template", "bogus", "--ui", "react-ts")
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "--template must be one of") {
+		t.Fatalf("unexpected stderr: %q", stderr)
+	}
+}
+
 func TestCreateRejectsUnknownSDKRoot(t *testing.T) {
 	stubInteractiveTerminal(t, true)
 	stubTemplateSelection(t, "ui-server")
@@ -220,7 +317,7 @@ func TestCreateRejectsUnknownSDKRoot(t *testing.T) {
 	empty := t.TempDir()
 	target := filepath.Join(t.TempDir(), "extension")
 	code, _, stderr := runCLI("create", target, "--id", "com.example.demo",
-		"--sdk-source", "local", "--sdk-root", empty)
+		"--sdk", "local", "--sdk-root", empty)
 	if code != ExitFailure {
 		t.Fatalf("exit=%d, want %d", code, ExitFailure)
 	}

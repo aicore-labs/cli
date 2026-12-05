@@ -65,27 +65,98 @@ func promptTemplateSelection(out io.Writer, names []string) (string, error) {
 	}
 }
 
-// scaffoldCreateVite runs create-vite inside target and hands it the terminal,
-// so the user picks the framework and variant in create-vite's own prompts.
-func scaffoldCreateVite(target string) error {
+// scaffoldCreateVite runs create-vite inside target.
+//
+// When template is set the scaffold runs in a staging directory with a valid
+// package name, so create-vite never falls back to an interactive prompt; the
+// files are then moved up and package.json.name is rewritten for the target.
+func scaffoldCreateVite(target, template string) error {
 	npx, err := exec.LookPath("npx")
 	if err != nil {
 		return errors.New("npx was not found: create-vite needs Node.js 20.19+ and npm on PATH")
 	}
-	command := exec.Command(npx, "--yes", createVitePackage, ".")
-	command.Dir = target
+	directory := target
+	staging := ""
+	if template != "" {
+		staging = filepath.Join(target, "aiext-scaffold")
+		if err := os.MkdirAll(staging, 0o755); err != nil {
+			return fmt.Errorf("create scaffold staging directory: %w", err)
+		}
+		defer func() { _ = os.RemoveAll(staging) }()
+		directory = staging
+	}
+	args := []string{"--yes", createVitePackage, "."}
+	if template != "" {
+		args = append(args, "--template", template)
+	}
+	command := exec.Command(npx, args...)
+	command.Dir = directory
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("create-vite failed: %w", err)
 	}
+	if staging == "" {
+		return nil
+	}
+	if err := moveDirectoryEntries(staging, target); err != nil {
+		return err
+	}
+	return rewritePackageName(target)
+}
+
+func moveDirectoryEntries(source, target string) error {
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return fmt.Errorf("read scaffold directory: %w", err)
+	}
+	for _, entry := range entries {
+		from := filepath.Join(source, entry.Name())
+		to := filepath.Join(target, entry.Name())
+		if err := os.Rename(from, to); err != nil {
+			return fmt.Errorf("move scaffold entry %s: %w", entry.Name(), err)
+		}
+	}
 	return nil
+}
+
+// rewritePackageName replaces the staging package name with the target name.
+func rewritePackageName(target string) error {
+	path := filepath.Join(target, "package.json")
+	document, err := readJSONDocument(path)
+	if err != nil {
+		return err
+	}
+	document["name"] = npmPackageName(target)
+	return writeJSONDocument(path, document)
+}
+
+func npmPackageName(target string) string {
+	absolute, err := filepath.Abs(target)
+	if err != nil {
+		return "extension"
+	}
+	base := strings.ToLower(filepath.Base(absolute))
+	var builder strings.Builder
+	for _, char := range base {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '-', char == '_', char == '.':
+			builder.WriteRune(char)
+		default:
+			builder.WriteByte('-')
+		}
+	}
+	name := strings.Trim(builder.String(), ".-_")
+	if name == "" {
+		return "extension"
+	}
+	return name
 }
 
 // extensionizeUI turns the create-vite project in target into a UI that the
 // host can pack: build output goes to ui/, the SDK dependency is declared, and
-// the package builds before validate/pack.
+// the package builds before check/pack.
 func extensionizeUI(target string, options createOptions) error {
 	packagePath := filepath.Join(target, "package.json")
 	document, err := readJSONDocument(packagePath)
@@ -265,7 +336,7 @@ func writeDelegatedReadme(target string, options createOptions) error {
 	}
 	if options.template == "remote-ui" {
 		content := strings.ReplaceAll(remoteReadmeTemplate, "~", "`")
-		content = fmt.Sprintf(content, name, options.id, options.version)
+		content = fmt.Sprintf(content, name)
 		return os.WriteFile(filepath.Join(target, "README.md"), []byte(content), 0o644)
 	}
 	var processLayout, processBuild, processSteps string
@@ -284,7 +355,7 @@ func writeDelegatedReadme(target string, options createOptions) error {
 		processSteps = "## Run the bridge\n\n~~~bash\n./build.ps1  # Windows, or ./build.sh\naiext run . --method echo --params \"{\\\"value\\\":\\\"hi\\\"}\"\n~~~\n\n"
 	}
 	content := strings.ReplaceAll(delegatedReadmeTemplate, "~", "`")
-	content = fmt.Sprintf(content, name, options.template, processLayout, processBuild, processSteps, options.id, options.version)
+	content = fmt.Sprintf(content, name, options.template, processLayout, processBuild, processSteps)
 	return os.WriteFile(filepath.Join(target, "README.md"), []byte(content), 0o644)
 }
 
@@ -336,11 +407,11 @@ npm run dev
 Expose the dev server over HTTPS (for example with a tunnel) and point ~ui.url~
 at it while iterating.
 
-## Validate and pack
+## Check and pack
 
 ~~~bash
-aiext validate .
-aiext pack . -o dist/%s-%s.zip
+aiext check .
+aiext pack .
 ~~~
 
 Bundle every dependency: no CDN imports, no inline scripts, no ~eval~.
@@ -393,12 +464,12 @@ npm run dev
 Add ~ui.devUrl: "http://localhost:5173"~ to ~manifest.json~, install the
 folder as an unpacked extension, and remove ~ui.devUrl~ before packing.
 
-%s## Validate and pack
+%s## Check and pack
 
 ~~~bash
 npm run build
-aiext validate .
-aiext pack . -o dist/%s-%s.zip
+aiext check .
+aiext pack .
 ~~~
 
 The host CSP is ~script-src 'self'~: no CDN imports, no inline scripts, no ~eval~.

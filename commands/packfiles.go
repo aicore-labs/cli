@@ -12,19 +12,19 @@ import (
 
 // collectPackageFiles 返回要写入 zip 的相对路径（slash 分隔、已排序）。
 //
-// excludePath 是输出 zip 自身：输出落在包目录内时不能把上一次的产物打进去。
-func collectPackageFiles(root, ignoreFile, excludePath string) ([]string, error) {
+// excludes 是绝不能入包的路径：输出 zip 自身与当前签名私钥。
+func collectPackageFiles(root, ignoreFile string, excludes ...string) ([]string, error) {
 	rules, err := loadIgnoreRules(root, ignoreFile)
 	if err != nil {
 		return nil, err
 	}
-	excluded, err := absolutePath(excludePath)
+	excluded, err := absolutePaths(excludes)
 	if err != nil {
 		return nil, err
 	}
 	return walkPackageFiles(root, excluded, func(relative, name string, isDir bool) (bool, error) {
 		if isDir {
-			return skipDirectory(name) || rules.excluded(relative, name), nil
+			return skipDirectory(relative, name) || rules.excluded(relative, name), nil
 		}
 		return skipFile(name) || rules.excluded(relative, name), nil
 	})
@@ -32,7 +32,7 @@ func collectPackageFiles(root, ignoreFile, excludePath string) ([]string, error)
 
 // collectAllFiles 收集目录内全部普通文件，用于重签已有 zip 时保持内容一致。
 func collectAllFiles(root string) ([]string, error) {
-	return walkPackageFiles(root, "", func(string, string, bool) (bool, error) {
+	return walkPackageFiles(root, nil, func(string, string, bool) (bool, error) {
 		return false, nil
 	})
 }
@@ -40,7 +40,7 @@ func collectAllFiles(root string) ([]string, error) {
 // walkPackageFiles 遍历包内普通文件；filter 返回 true 表示跳过。
 //
 // 任何符号链接或特殊文件都会直接报错，避免把包外内容打进 zip。
-func walkPackageFiles(root, excludeAbs string, filter func(relative, name string, isDir bool) (bool, error)) ([]string, error) {
+func walkPackageFiles(root string, excludes map[string]bool, filter func(relative, name string, isDir bool) (bool, error)) ([]string, error) {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("resolve package root: %w", err)
@@ -59,7 +59,7 @@ func walkPackageFiles(root, excludeAbs string, filter func(relative, name string
 			return err
 		}
 		relative := filepath.ToSlash(relativePath)
-		if excludeAbs != "" && filepath.Clean(current) == excludeAbs {
+		if excludes != nil && excludes[filepath.Clean(current)] {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -97,14 +97,17 @@ func walkPackageFiles(root, excludeAbs string, filter func(relative, name string
 	return files, nil
 }
 
-// skipDirectory 是内置忽略的目录名：版本库与依赖目录。
-func skipDirectory(name string) bool {
-	return name == ".git" || name == "node_modules"
+// skipDirectory 是内置忽略的目录：版本库、依赖目录、根级打包产物与密钥目录。
+//
+// 只忽略包根下的 dist/ 和 keys/，process/dist/ 这类运行时产物仍然入包。
+func skipDirectory(relative, name string) bool {
+	return name == ".git" || name == "node_modules" || relative == "dist" || relative == "keys"
 }
 
-// skipFile 是内置忽略的文件：系统噪音、忽略文件自身与日志。
+// skipFile 是内置忽略的文件：系统噪音、项目配置、忽略文件自身与日志。
 func skipFile(name string) bool {
-	return name == ".DS_Store" || name == ignoreFileName || strings.HasSuffix(name, ".log")
+	return name == ".DS_Store" || name == configFileName || name == ignoreFileName ||
+		strings.HasSuffix(name, ".log")
 }
 
 // copyTree 把选中的文件复制到目标目录，用于签名前隔离源目录。
@@ -143,13 +146,17 @@ func copyFile(source, target string) error {
 	return nil
 }
 
-func absolutePath(value string) (string, error) {
-	if value == "" {
-		return "", nil
+func absolutePaths(values []string) (map[string]bool, error) {
+	paths := make(map[string]bool, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(value)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %q: %w", value, err)
+		}
+		paths[filepath.Clean(absolute)] = true
 	}
-	abs, err := filepath.Abs(value)
-	if err != nil {
-		return "", fmt.Errorf("resolve %q: %w", value, err)
-	}
-	return abs, nil
+	return paths, nil
 }

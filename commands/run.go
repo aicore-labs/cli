@@ -22,22 +22,32 @@ const (
 const usageText = `aiext — Agent Studio 扩展开发工具
 
 用法：
-  aiext <command> [options] <target>
+  aiext <command> [options] [target]
 
 命令：
-  create   <dir> --id <id> [--name <name>] [--version 0.1.0]
-                                                 交互选择模板并用 create-vite 生成 UI
-  run      <dir> [--method <name>] [--params <json>] [--timeout 10s] [--command <override>] [--json]
-                                                 本地拉起扩展进程并调用桥接方法
-  validate <dir|zip> [--json]                     校验扩展包清单与文件布局
-  inspect  <zip|dir> [--json]                     查看扩展包清单摘要
-  types    <dir|zip> --lang ts|go|python          从清单生成 TS/Go/Python 类型与常量
-           [--out <path>] [--package <name>] [--check]
-  pack     <dir> -o <zip> [--ignore <file>] [--sign --key <pem> --publisher <id> [--key-id <id>]]
-                                                  校验并写出确定性 zip
-  sign     <dir|zip> --key <pem> --publisher <id> [--key-id <id>]
-                                                  为扩展包写入 signature.json
-  keygen   --out <file>                           生成 Ed25519 私钥（PKCS8 PEM）
+  创建
+    create [dir] [--id <id>] [--template <name>] [--ui <template>]
+                 交互选择模板，或用 --template/--ui 全非交互创建扩展
+  开发
+    run [dir] [--list] [--method <name>] [--params <json>|--params-file <path|->]
+                 本地拉起扩展进程并调用桥接方法
+  检查
+    check [dir|zip] [--json | --quiet]
+                 校验扩展包清单与文件布局，并打印摘要
+  构建
+    types [dir|zip] --lang ts|go|python [--out <path>] [--package <name>] [--check]
+                 从清单生成 TS/Go/Python 类型与常量
+    pack [dir] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]
+                 校验并写出确定性 zip（默认 dist/<id>-<version>.zip）
+    sign [dir|zip] [--key <pem>] [--publisher <id>] [--key-id <id>]
+                 为扩展包写入 signature.json
+    keygen [--out <file>]
+                 生成 Ed25519 私钥（PKCS8 PEM，默认 keys/ed25519.pem）
+  其他
+    version [--json]                  打印版本信息
+    help [command]                    查看命令帮助
+
+签名参数按 flag > 环境变量（AIEXT_KEY/AIEXT_PUBLISHER/AIEXT_KEY_ID）> .aiext.json 解析。
 
 退出码：
   0  成功
@@ -54,27 +64,67 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	command, rest := args[0], args[1:]
 	switch command {
-	case "-h", "--help", "help":
+	case "-h", "--help":
 		fmt.Fprint(stdout, usageText)
 		return ExitOK
+	case "--version":
+		return runVersion(nil, stdout, stderr)
+	}
+	return dispatch(command, rest, stdout, stderr)
+}
+
+func dispatch(command string, args []string, stdout, stderr io.Writer) int {
+	switch command {
+	case "help":
+		return runHelp(args, stdout, stderr)
 	case "create":
-		return runCreate(rest, stdout, stderr)
+		return runCreate(args, stdout, stderr)
 	case "run":
-		return runExtension(rest, stdout, stderr)
-	case "validate":
-		return runValidate(rest, stdout, stderr)
-	case "inspect":
-		return runInspect(rest, stdout, stderr)
+		return runExtension(args, stdout, stderr)
+	case "check":
+		return runCheck(args, stdout, stderr)
 	case "types":
-		return runTypes(rest, stdout, stderr)
+		return runTypes(args, stdout, stderr)
 	case "pack":
-		return runPack(rest, stdout, stderr)
+		return runPack(args, stdout, stderr)
 	case "sign":
-		return runSign(rest, stdout, stderr)
+		return runSign(args, stdout, stderr)
 	case "keygen":
-		return runKeygen(rest, stdout, stderr)
+		return runKeygen(args, stdout, stderr)
+	case "version":
+		return runVersion(args, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", command, usageText)
 		return ExitUsage
+	}
+}
+
+func runHelp(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stdout, usageText)
+		return ExitOK
+	}
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, "error: help accepts at most one <command>")
+		return ExitUsage
+	}
+	command := args[0]
+	if command == "help" || command == "-h" || command == "--help" {
+		fmt.Fprint(stdout, usageText)
+		return ExitOK
+	}
+	if !knownCommand(command) {
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", command, usageText)
+		return ExitUsage
+	}
+	return dispatch(command, []string{"-h"}, stdout, stdout)
+}
+
+func knownCommand(command string) bool {
+	switch command {
+	case "create", "run", "check", "types", "pack", "sign", "keygen", "version":
+		return true
+	default:
+		return false
 	}
 }

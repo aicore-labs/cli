@@ -2,6 +2,10 @@
 bin/
 *.exe
 
+# Local aiext outputs (pack / keygen defaults)
+dist/
+keys/
+
 # Local SDK checkouts (go-sdk / node-sdk / py-sdk / ui-sdk)
 sdks/
 

@@ -14,11 +14,14 @@ import (
 	"path/filepath"
 )
 
-const usageKeygen = "usage: aiext keygen --out <file>"
+const usageKeygen = "usage: aiext keygen [--out <file>]"
+
+// defaultKeyPath 是 keygen 不给 --out 时的输出位置。
+var defaultKeyPath = filepath.Join("keys", "ed25519.pem")
 
 func runKeygen(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("keygen", usageKeygen, stderr)
-	out := set.String("out", "", "path of the generated private key")
+	out := set.String("out", "", "path of the generated private key (default keys/ed25519.pem)")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
@@ -28,7 +31,7 @@ func runKeygen(args []string, stdout, stderr io.Writer) int {
 		return usageErrorf(set, stderr, "keygen accepts no positional arguments")
 	}
 	if *out == "" {
-		return usageErrorf(set, stderr, "--out <file> is required")
+		*out = defaultKeyPath
 	}
 
 	publicKey, err := writeKeyPair(*out)

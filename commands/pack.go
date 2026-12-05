@@ -1,54 +1,76 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/aicore-labs/ext/install"
+	"github.com/aicore-labs/ext/manifest"
 	"github.com/aicore-labs/ext/signature"
 )
 
-const usagePack = "usage: aiext pack <dir> -o <zip> [--ignore <file>] " +
-	"[--sign --key <pem> --publisher <id> [--key-id <id>]]"
+const usagePack = "usage: aiext pack [<dir>] [-o <zip|dir>] [--ignore <file>] [--sign] [--json]"
+
+// errMissingSigning 表示启用了签名但没有解析到 key/publisher，属于用法错误。
+var errMissingSigning = errors.New("signing credentials are missing")
 
 // packOptions 是 pack 子命令的输入。
 type packOptions struct {
-	out       string
-	ignore    string
-	sign      bool
-	key       string
-	publisher string
-	keyID     string
+	out        string
+	ignore     string
+	sign       bool
+	key        string
+	publisher  string
+	keyID      string
+	excludeKey string
+}
+
+// packResult 是 pack 的成功输出；--json 时写入 stdout。
+type packResult struct {
+	Target   string   `json:"target"`
+	OK       bool     `json:"ok"`
+	ID       string   `json:"id,omitempty"`
+	Version  string   `json:"version,omitempty"`
+	Out      string   `json:"out,omitempty"`
+	Files    int      `json:"files,omitempty"`
+	Signed   bool     `json:"signed,omitempty"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 func runPack(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("pack", usagePack, stderr)
-	out := set.String("o", "", "output zip path")
+	out := set.String("o", "", "output zip or directory (default <package>/dist/<id>-<version>.zip)")
 	ignoreFile := set.String("ignore", "", "additional ignore file merged with <dir>/.extensionignore")
 	signPackage := set.Bool("sign", false, "sign the package before writing the zip")
-	keyPath := set.String("key", "", "Ed25519 private key PEM")
-	publisher := set.String("publisher", "", "publisher id")
-	keyID := set.String("key-id", "", "publisher key id")
+	keyPath := set.String("key", "", "Ed25519 private key PEM (overrides config)")
+	publisher := set.String("publisher", "", "publisher id (overrides config)")
+	keyID := set.String("key-id", "", "publisher key id (overrides config)")
+	jsonOut := set.Bool("json", false, "emit a structured JSON result")
 
 	positionals, code, ok := parseFlagsWithPositional(set, args)
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "pack requires exactly one <dir> argument")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "pack accepts at most one <dir> argument")
 	}
-	if *out == "" {
-		return usageErrorf(set, stderr, "-o <zip> is required")
-	}
-	if *signPackage {
-		if *keyPath == "" || *publisher == "" {
-			return usageErrorf(set, stderr, "--sign requires --key <pem> and --publisher <id>")
-		}
-	} else if *keyPath != "" || *publisher != "" || *keyID != "" {
+	target := targetOrDefault(firstPositional(positionals))
+	if !*signPackage && (*keyPath != "" || *publisher != "" || *keyID != "") {
 		return usageErrorf(set, stderr, "--key, --publisher and --key-id require --sign")
+	}
+
+	root, item, err := packageDir(target)
+	if err != nil {
+		return reportPackError(stdout, stderr, target, *jsonOut, err)
+	}
+	parsed, _, err := loadConfig(root)
+	if err != nil {
+		return reportPackError(stdout, stderr, target, *jsonOut, err)
 	}
 
 	options := packOptions{
@@ -59,18 +81,73 @@ func runPack(args []string, stdout, stderr io.Writer) int {
 		publisher: *publisher,
 		keyID:     *keyID,
 	}
-	if err := packPackage(positionals[0], options, stdout, stderr); err != nil {
-		return reportError(stderr, positionals[0], err)
+	if options.sign {
+		settings, err := resolveSignSettingsFrom(parsed, signConfig{
+			Key:       options.key,
+			Publisher: options.publisher,
+			KeyID:     options.keyID,
+		})
+		if errors.Is(err, errMissingSigning) {
+			return usageErrorf(set, stderr, "%v", err)
+		}
+		if err != nil {
+			return reportPackError(stdout, stderr, target, *jsonOut, err)
+		}
+		options.key, options.publisher, options.keyID = settings.Key, settings.Publisher, settings.KeyID
+		options.excludeKey = settings.Key
+	} else {
+		// 即使本次不签名，也不要让配置文件/环境变量指向的私钥进入包。
+		options.excludeKey = firstNonEmpty(os.Getenv("AIEXT_KEY"), parsed.Sign.Key)
 	}
+	options.out = resolvePackOutput(options.out, root, item)
+
+	result, err := packPackage(root, item, options, stderr)
+	if err != nil {
+		return reportPackError(stdout, stderr, target, *jsonOut, err)
+	}
+	result.Target = target
+	result.OK = true
+
+	if *jsonOut {
+		if err := writeJSON(stdout, result); err != nil {
+			return failf(stderr, "encode result: %v", err)
+		}
+		return ExitOK
+	}
+	fmt.Fprintf(stdout, "packed %s@%s -> %s (%d files)\n", item.ID, item.Version, options.out, result.Files)
 	return ExitOK
 }
 
-// packPackage 校验目录、按忽略规则收集文件、写出确定性 zip 并回读校验。
-func packPackage(source string, options packOptions, stdout, stderr io.Writer) error {
-	root, item, err := packageDir(source)
-	if err != nil {
-		return err
+func reportPackError(stdout, stderr io.Writer, target string, jsonOut bool, err error) int {
+	if !jsonOut {
+		return reportError(stderr, target, err)
 	}
+	if encodeErr := writeJSON(stdout, packResult{Target: target, Problems: problemsOf(err)}); encodeErr != nil {
+		return failf(stderr, "encode result: %v", encodeErr)
+	}
+	return ExitFailure
+}
+
+// resolvePackOutput 在 -o 指向目录时补上规范文件名。
+//
+// 缺省输出放在包根的 dist/ 下；显式 -o 的相对路径仍按当前目录解析。
+func resolvePackOutput(out, root string, item manifest.Manifest) string {
+	name := item.ID + "-" + item.Version + ".zip"
+	if out == "" {
+		return filepath.Join(root, "dist", name)
+	}
+	if strings.HasSuffix(out, "/") || strings.HasSuffix(out, string(filepath.Separator)) {
+		return filepath.Join(out, name)
+	}
+	if info, err := os.Stat(out); err == nil && info.IsDir() {
+		return filepath.Join(out, name)
+	}
+	return out
+}
+
+// packPackage 按忽略规则收集文件、写出确定性 zip 并回读校验。
+func packPackage(root string, item manifest.Manifest, options packOptions, stderr io.Writer) (packResult, error) {
+	result := packResult{ID: item.ID, Version: item.Version, Out: options.out, Signed: options.sign}
 	if !options.sign {
 		if _, statErr := os.Stat(filepath.Join(root, signature.FileName)); statErr == nil {
 			fmt.Fprintf(stderr, "warning: %s exists but --sign was not used; the shipped signature may be stale\n",
@@ -78,29 +155,30 @@ func packPackage(source string, options packOptions, stdout, stderr io.Writer) e
 		}
 	}
 
-	relatives, err := collectPackageFiles(root, options.ignore, options.out)
+	excludes := []string{options.out, options.excludeKey}
+	relatives, err := collectPackageFiles(root, options.ignore, excludes...)
 	if err != nil {
-		return err
+		return packResult{}, err
 	}
 
 	entriesRoot := root
 	if options.sign {
 		staging, err := os.MkdirTemp("", "aiext-pack-")
 		if err != nil {
-			return fmt.Errorf("create staging directory: %w", err)
+			return packResult{}, fmt.Errorf("create staging directory: %w", err)
 		}
 		defer func() { _ = os.RemoveAll(staging) }()
 
 		// 先复制再签名：签名对象是即将入包的整棵树，源目录保持原样。
 		if err := copyTree(root, staging, relatives); err != nil {
-			return err
+			return packResult{}, err
 		}
 		key, err := loadPrivateKey(options.key)
 		if err != nil {
-			return err
+			return packResult{}, err
 		}
 		if err := signature.Sign(staging, options.publisher, options.keyID, key); err != nil {
-			return err
+			return packResult{}, err
 		}
 		relatives = append(relatives, signature.FileName)
 		entriesRoot = staging
@@ -109,13 +187,12 @@ func packPackage(source string, options packOptions, stdout, stderr io.Writer) e
 	sort.Strings(relatives)
 	if err := writeZipFile(options.out, entriesRoot, relatives); err != nil {
 		_ = os.Remove(options.out)
-		return err
+		return packResult{}, err
 	}
 	if _, err := install.Inspect(options.out); err != nil {
 		_ = os.Remove(options.out)
-		return fmt.Errorf("produced zip %s is invalid: %v", options.out, err)
+		return packResult{}, fmt.Errorf("produced zip %s is invalid: %v", options.out, err)
 	}
-
-	fmt.Fprintf(stdout, "packed %s@%s -> %s (%d files)\n", item.ID, item.Version, options.out, len(relatives))
-	return nil
+	result.Files = len(relatives)
+	return result, nil
 }

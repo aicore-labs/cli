@@ -8,8 +8,17 @@ import (
 	"github.com/aicore-labs/ext/manifest"
 )
 
+// targetOrDefault 让 <dir|zip> 可省略：缺省表示当前目录。
+func targetOrDefault(target string) string {
+	if target == "" {
+		return "."
+	}
+	return target
+}
+
 // loadTarget 按目标形态选择 zip 或目录校验，二者共用 install 包的同一套规则。
 func loadTarget(target string) (manifest.Manifest, error) {
+	target = targetOrDefault(target)
 	info, err := os.Stat(target)
 	if err != nil {
 		return manifest.Manifest{}, fmt.Errorf("read target: %w", err)

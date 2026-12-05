@@ -12,7 +12,7 @@ import (
 	"github.com/aicore-labs/cli/typegen"
 )
 
-const usageTypes = "usage: aiext types <dir|zip> --lang ts|go|python [--out <path>] [--package <name>] [--check]"
+const usageTypes = "usage: aiext types [<dir|zip>] --lang ts|go|python [--out <path>] [--package <name>] [--check]"
 
 func runTypes(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("types", usageTypes, stderr)
@@ -25,8 +25,8 @@ func runTypes(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if len(positionals) != 1 {
-		return usageErrorf(set, stderr, "types requires exactly one <dir|zip> argument")
+	if len(positionals) > 1 {
+		return usageErrorf(set, stderr, "types accepts at most one <dir|zip> argument")
 	}
 	if !typegen.SupportedLang(*lang) {
 		return usageErrorf(set, stderr, "--lang must be one of ts, go or python, got %q", *lang)
@@ -47,7 +47,7 @@ func runTypes(args []string, stdout, stderr io.Writer) int {
 		return usageErrorf(set, stderr, "--check requires --out <path>")
 	}
 
-	target := positionals[0]
+	target := targetOrDefault(firstPositional(positionals))
 	item, err := loadTarget(target)
 	if err != nil {
 		return reportError(stderr, target, err)

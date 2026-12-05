@@ -187,6 +187,21 @@ func TestPackSignsPackageInsideArchive(t *testing.T) {
 	}
 }
 
+func TestSignDefaultsToCurrentDirectory(t *testing.T) {
+	directory := writePackage(t, validPackageFiles())
+	keyPath, publicKey := writePrivateKeyFile(t)
+	t.Chdir(directory)
+
+	code, _, stderr := runCLI("sign", "--key", keyPath, "--publisher", "acme", "--key-id", "k1")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	keys := map[string]string{"acme/k1": base64.StdEncoding.EncodeToString(publicKey)}
+	if err := signature.Verify(directory, keys); err != nil {
+		t.Fatalf("verify signature: %v", err)
+	}
+}
+
 func TestSignRejectsUnreadablePrivateKey(t *testing.T) {
 	directory := writePackage(t, validPackageFiles())
 	keyPath := filepath.Join(t.TempDir(), "broken.pem")

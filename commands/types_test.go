@@ -144,7 +144,7 @@ func TestTypesRejectsUsageErrors(t *testing.T) {
 	}{
 		{"missing lang", []string{"types", directory}},
 		{"unknown lang", []string{"types", directory, "--lang", "rust"}},
-		{"missing positional", []string{"types", "--lang", "ts"}},
+		{"too many positionals", []string{"types", directory, directory, "--lang", "ts"}},
 		{"unknown flag", []string{"types", directory, "--lang", "ts", "--bogus"}},
 		{"check without out", []string{"types", directory, "--lang", "ts", "--check"}},
 		{"package with ts", []string{"types", directory, "--lang", "ts", "--package", "custom"}},
@@ -182,6 +182,18 @@ func TestTypesInvalidManifestLeavesNoFile(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("failed generation must not create %s", out)
+	}
+}
+
+func TestTypesDefaultsToCurrentDirectory(t *testing.T) {
+	directory := writePackage(t, typesPackage())
+	t.Chdir(directory)
+	code, stdout, stderr := runCLI("types", "--lang", "ts")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "export interface ExtensionSchema") {
+		t.Fatalf("unexpected stdout: %q", stdout)
 	}
 }
 
