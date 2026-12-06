@@ -41,7 +41,7 @@ const workerManifest = `{
     "inputSchema": {"type": "object"},
     "handler": {"kind": "process", "method": "greet"}
   }]},
-  "permissions": {"agentTools": true, "storage": "process", "network": ["https://api.example.com"]}
+  "permissions": {"agentTools": true, "storage": "process", "network": ["https://api.example.com", "ws://127.0.0.1:8765", "wss://stream.example.com"]}
 }`
 
 // runCLI 以标准流捕获的方式执行一次命令。

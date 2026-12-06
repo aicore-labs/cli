@@ -24,7 +24,7 @@ func TestCheckPrintsManifestSummary(t *testing.T) {
 		"agent tools: 1",
 		"handler=process",
 		"agentTools",
-		"network=1",
+		"network=3",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("stdout missing %q:\n%s", want, stdout)

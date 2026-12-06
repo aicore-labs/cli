@@ -222,8 +222,8 @@ aiext create my-ext --template node --ui react-ts \
 - 只调进程：`aiext dev --bridge` 常驻独立进程，`aiext dev --once` 一次性调用。
 - 开发目录由宿主自动监听，不再需要手动开关。
 - 宿主 CSP 为 `script-src 'self'`：不能引用 CDN、不能内联脚本、Vue 必须用预编译
-  SFC（runtime compiler 的 `new Function` 会被拦）；外部 API 需写入
-  `permissions.network`。
+  SFC（runtime compiler 的 `new Function` 会被拦）；外部 API/WebSocket 需写入
+  `permissions.network`（支持 `http(s)://` 和 `ws(s)://`）。
 - 需要带类型的 UI 客户端时执行
   `aiext types --lang ts --out src/extension-types.ts`。
 
